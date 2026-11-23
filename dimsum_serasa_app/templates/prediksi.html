@@ -220,11 +220,45 @@
 </section>
 {% endif %}
 
+{% if results %}
+<section class="mt-6 rounded-2xl border border-teal-200 bg-teal-50/60 p-4 shadow-card prediksi-no-print">
+  <div class="mb-4">
+    <p class="text-sm font-bold text-slate-900">Hasil Prediksi yang Mudah Dibaca</p>
+    <p class="mt-1 text-xs text-slate-600">Untuk tanggal <strong>{{ target_date|tanggal_indo }}</strong> (t+1). AI memperkirakan kebutuhan produksi dari riwayat penjualan, lalu menambah penyangga agar lebih aman.</p>
+  </div>
+  <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div class="rounded-xl bg-white p-4 shadow-sm border border-slate-200">
+      <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Perlu disiapkan</p>
+      <p class="mt-1 font-display text-2xl font-extrabold text-deepteal">{{ total_tampil|angka }}</p>
+      <p class="text-xs text-slate-500">butir adonan dasar</p>
+    </div>
+    <div class="rounded-xl bg-white p-4 shadow-sm border border-slate-200">
+      <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Perkiraan porsi</p>
+      <p class="mt-1 font-display text-2xl font-extrabold text-slate-900">{{ (ringkasan.total_porsi if ringkasan else 0)|desimal }}</p>
+      <p class="text-xs text-slate-500">total porsi dari semua menu</p>
+    </div>
+    <div class="rounded-xl bg-white p-4 shadow-sm border border-slate-200">
+      <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Prediksi dasar</p>
+      <p class="mt-1 font-display text-2xl font-extrabold text-slate-900">{{ dasar_tampil|angka }}</p>
+      <p class="text-xs text-slate-500">butir, rata-rata dari riwayat</p>
+    </div>
+    <div class="rounded-xl bg-white p-4 shadow-sm border border-slate-200">
+      <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Penyangga aman</p>
+      <p class="mt-1 font-display text-2xl font-extrabold text-gold">+{{ (buffer_tampil if buffer_tampil > 0 else 0)|angka }}</p>
+      <p class="text-xs text-slate-500">butir, level {{ level_label }}%</p>
+    </div>
+  </div>
+  <div class="mt-3 rounded-xl border border-white bg-white/70 px-3 py-2 text-xs text-slate-600">
+    <strong class="text-slate-800">Cara baca cepat:</strong> siapkan <strong>{{ total_tampil|angka }} butir</strong> untuk besok. Angka ini sudah termasuk cadangan agar lebih aman saat ramai. Tetap sesuaikan dengan kondisi dapur.
+  </div>
+</section>
+{% endif %}
+
 <section class="mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-card">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <div>
-      <p class="text-sm font-bold text-slate-800">{{ 'Rekomendasi Alokasi Dapur' if results else 'Rincian Prediksi per Varian–Ukuran' }}</p>
-      <p class="mt-1 text-xs text-slate-500">Rincian Prediksi per Varian–Ukuran berdasarkan proporsi 28 hari operasional terakhir.</p>
+      <p class="text-sm font-bold text-slate-800">{{ 'Rincian yang Perlu Disiapkan Dapur' if results else 'Rincian Prediksi per Varian–Ukuran' }}</p>
+      <p class="mt-1 text-xs text-slate-500">Dibagi per varian dan ukuran agar mudah disiapkan. Satuan tampil dalam porsi dan butir.</p>
     </div>
     <button type="button" class="no-print inline-flex h-10 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 transition hover:bg-slate-50" id="printAllocationButton">
       <i data-lucide="printer" class="h-4 w-4"></i> Cetak Alokasi Dapur
