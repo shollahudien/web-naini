@@ -136,6 +136,10 @@
         <p class="text-xs leading-relaxed text-slate-400">Data aktif: belum diunggah. Unggah Excel baku untuk mulai memprediksi.</p>
       {% endif %}
     </div>
+
+    <button type="button" data-open-panduan class="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-gold/30 bg-gold/10 px-3 py-2.5 text-sm font-bold text-gold transition hover:bg-gold/20">
+      <i data-lucide="circle-help" class="h-4 w-4"></i> Cara Pakai
+    </button>
   </aside>
 
   <div id="mobileOverlay" class="no-print fixed inset-0 z-40 hidden bg-slate-950/60 backdrop-blur-sm lg:hidden"></div>
@@ -167,6 +171,9 @@
         <p>Belum diunggah</p>
       {% endif %}
     </div>
+    <button type="button" data-open-panduan class="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-gold/30 bg-gold/10 px-3 py-2.5 text-sm font-bold text-gold transition hover:bg-gold/20">
+      <i data-lucide="circle-help" class="h-4 w-4"></i> Cara Pakai
+    </button>
   </aside>
 
   <div class="min-h-screen lg:pl-72">
@@ -226,24 +233,100 @@
     </main>
   </div>
 
+  <div id="panduanModal" class="no-print fixed inset-0 z-[80] hidden" role="dialog" aria-modal="true" aria-labelledby="panduanTitle">
+    <div data-close-panduan class="absolute inset-0 bg-slate-950/60 backdrop-blur-sm"></div>
+    <div class="relative mx-auto flex min-h-full max-w-3xl items-end p-4 sm:items-center">
+      <div class="w-full overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-soft">
+        <div class="flex items-start justify-between gap-4 border-b border-slate-200 bg-gradient-to-r from-deepteal to-tealbrand px-5 py-4 text-white">
+          <div>
+            <p class="text-[11px] font-bold uppercase tracking-[0.18em] text-gold">Panduan Cepat</p>
+            <h2 id="panduanTitle" class="font-display text-lg font-extrabold">Cara Pakai Dimsum Serasa</h2>
+            <p class="mt-1 text-xs text-white/75">4 langkah harian untuk menyiapkan produksi dengan tenang.</p>
+          </div>
+          <button type="button" data-close-panduan class="grid h-9 w-9 place-items-center rounded-lg bg-white/10 text-white hover:bg-white/20" aria-label="Tutup panduan">
+            <i data-lucide="x" class="h-5 w-5"></i>
+          </button>
+        </div>
+        <div class="max-h-[75vh] space-y-5 overflow-y-auto p-5 scroll-thin">
+          <ol class="grid gap-3 sm:grid-cols-2">
+            <li class="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <p class="text-xs font-bold uppercase tracking-wider text-tealbrand">Langkah 1</p>
+              <p class="mt-1 font-display text-sm font-bold text-slate-900">Unggah data penjualan</p>
+              <p class="mt-1 text-xs leading-relaxed text-slate-600">Unggah Excel harian di menu Unggah Data. Sistem akan mengecek format dan menyimpan data.</p>
+            </li>
+            <li class="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <p class="text-xs font-bold uppercase tracking-wider text-tealbrand">Langkah 2</p>
+              <p class="mt-1 font-display text-sm font-bold text-slate-900">Latih model bila perlu</p>
+              <p class="mt-1 text-xs leading-relaxed text-slate-600">Jika model belum siap atau ada data baru, klik Latih Ulang Model agar prediksi memakai data terbaru.</p>
+            </li>
+            <li class="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <p class="text-xs font-bold uppercase tracking-wider text-tealbrand">Langkah 3</p>
+              <p class="mt-1 font-display text-sm font-bold text-slate-900">Hitung AI</p>
+              <p class="mt-1 text-xs leading-relaxed text-slate-600">Buka Prediksi AI, pilih tanggal dan level layanan, lalu klik Hitung AI untuk melihat rekomendasi produksi.</p>
+            </li>
+            <li class="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+              <p class="text-xs font-bold uppercase tracking-wider text-tealbrand">Langkah 4</p>
+              <p class="mt-1 font-display text-sm font-bold text-slate-900">Cetak rencana dapur</p>
+              <p class="mt-1 text-xs leading-relaxed text-slate-600">Gunakan Cetak Rencana Dapur agar tim bisa menyiapkan adonan sesuai rekomendasi.</p>
+            </li>
+          </ol>
+          <div class="rounded-2xl border border-amber-200 bg-amber-50/70 p-4">
+            <p class="text-sm font-bold text-amber-900">Tabel Konversi Butir</p>
+            <p class="mt-1 text-xs text-amber-800">Gunakan acuan ini saat menghitung porsi ke butir.</p>
+            <div class="mt-3 overflow-x-auto">
+              <table class="w-full min-w-[320px] text-left text-sm">
+                <thead class="text-[11px] uppercase tracking-wider text-amber-800">
+                  <tr><th class="py-2 pr-3">Ukuran</th><th class="py-2">Butir per Porsi</th></tr>
+                </thead>
+                <tbody class="divide-y divide-amber-200/70 text-slate-800">
+                  <tr><td class="py-2 pr-3 font-semibold">M</td><td class="py-2">4 butir</td></tr>
+                  <tr><td class="py-2 pr-3 font-semibold">L</td><td class="py-2">6 butir</td></tr>
+                  <tr><td class="py-2 pr-3 font-semibold">XL</td><td class="py-2">8 butir</td></tr>
+                  <tr><td class="py-2 pr-3 font-semibold">Duo</td><td class="py-2">6 butir</td></tr>
+                  <tr><td class="py-2 pr-3 font-semibold">Trio</td><td class="py-2">8 butir</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
-  <script>
+    <script>
     (function () {
       var drawer = document.getElementById('mobileDrawer');
       var overlay = document.getElementById('mobileOverlay');
       var openBtn = document.getElementById('drawerToggle');
       var closeBtn = document.getElementById('drawerClose');
+      var panduan = document.getElementById('panduanModal');
       function setDrawer(open) {
         if (!drawer || !overlay) return;
         drawer.classList.toggle('translate-x-0', open);
         drawer.classList.toggle('-translate-x-full', !open);
         overlay.classList.toggle('hidden', !open);
       }
+      function setPanduan(open) {
+        if (!panduan) return;
+        panduan.classList.toggle('hidden', !open);
+        document.body.classList.toggle('overflow-hidden', open);
+        if (open) setDrawer(false);
+      }
       if (openBtn) openBtn.addEventListener('click', function () { setDrawer(true); });
       if (closeBtn) closeBtn.addEventListener('click', function () { setDrawer(false); });
       if (overlay) overlay.addEventListener('click', function () { setDrawer(false); });
+      document.querySelectorAll('[data-open-panduan]').forEach(function (btn) {
+        btn.addEventListener('click', function () { setPanduan(true); });
+      });
+      document.querySelectorAll('[data-close-panduan]').forEach(function (btn) {
+        btn.addEventListener('click', function () { setPanduan(false); });
+      });
       document.addEventListener('keydown', function (event) {
-        if (event.key === 'Escape') setDrawer(false);
+        if (event.key === 'Escape') {
+          setDrawer(false);
+          setPanduan(false);
+        }
       });
       document.addEventListener('DOMContentLoaded', function () {
         if (window.lucide) window.lucide.createIcons();

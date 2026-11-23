@@ -90,7 +90,16 @@
             {% set info = strategi.get(item.Varian, {}) %}
             <tr class="hover:bg-slate-50/70">
               <td class="px-3 py-2.5 font-bold text-slate-900">{{ item.Varian }}</td>
-              <td class="px-3 py-2.5"><span class="rounded-lg px-2.5 py-1 text-[11px] font-bold {{ 'bg-emerald-50 text-emerald-700' if info.tone == 'success' else 'bg-sky-50 text-sky-700' if info.tone == 'primary' else 'bg-amber-50 text-amber-700' }}">{{ info.label|default('-', true) }}</span></td>
+              <td class="px-3 py-2.5">
+                {% set label_strat = info.label|default('-', true) %}
+                <span class="rounded-lg px-2.5 py-1 text-[11px] font-bold {{ 'bg-emerald-50 text-emerald-700' if info.tone == 'success' else 'bg-sky-50 text-sky-700' if info.tone == 'primary' else 'bg-amber-50 text-amber-700' }}">{{ label_strat }}</span>
+                <p class="mt-1 text-[11px] leading-relaxed text-slate-500">
+                  {% if 'Prioritas' in label_strat %}Tingkatkan stok dan siapkan lebih awal karena permintaan kuat.
+                  {% elif 'Terukur' in label_strat %}Produksi stabil sesuai pola biasa; pantau perubahan harian.
+                  {% elif 'Terbatas' in label_strat %}Buat secukupnya atau sesuai pesanan agar sisa tidak menumpuk.
+                  {% else %}Sesuaikan produksi dengan kondisi penjualan terbaru.{% endif %}
+                </p>
+              </td>
               <td class="px-3 py-2.5 text-right tabular-nums">{{ info.persentase|persen }}%</td>
               <td class="px-3 py-2.5 text-right tabular-nums">{{ (info.hit_rate_14|default(0) * 100)|persen }}%</td>
               <td class="px-3 py-2.5 text-right tabular-nums">{{ info.zero_streak|desimal if info.zero_streak is defined and info.zero_streak >= 0 else '-' }}</td>

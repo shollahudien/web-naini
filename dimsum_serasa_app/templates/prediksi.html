@@ -42,12 +42,24 @@
   </button>
 </div>
 
-{% if not (model_tersedia|default(true)) or model_error %}
-<section class="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-card prediksi-no-print">
+{% if not dataset_status %}
+<section class="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-5 shadow-card prediksi-no-print">
   <div class="flex flex-wrap items-start justify-between gap-4">
-    <div>
-      <p class="flex items-center gap-2 text-sm font-bold text-amber-900"><i data-lucide="triangle-alert" class="h-4 w-4"></i> Model AI belum siap dipakai</p>
-      <p class="mt-1 text-sm text-amber-800">{{ model_error or 'Artefak model belum lengkap. Latih ulang model dari data aktif sebelum membuat prediksi.' }}</p>
+    <div class="max-w-2xl">
+      <p class="flex items-center gap-2 text-sm font-bold text-amber-900"><i data-lucide="circle-help" class="h-4 w-4"></i> Data penjualan belum ada</p>
+      <p class="mt-1 text-sm leading-relaxed text-amber-800">Untuk menghitung produksi besok, unggah data penjualan dulu. Setelah data masuk, Anda bisa melatih model dan langsung mendapatkan rekomendasi dapur.</p>
+    </div>
+    <a href="{{ url_for('upload') }}" class="inline-flex h-11 items-center gap-2 rounded-xl bg-tealbrand px-4 text-sm font-bold text-white transition hover:bg-deepteal">
+      <i data-lucide="upload-cloud" class="h-4 w-4"></i> Unggah Data
+    </a>
+  </div>
+</section>
+{% elif not (model_tersedia|default(true)) or model_error %}
+<section class="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-5 shadow-card prediksi-no-print">
+  <div class="flex flex-wrap items-start justify-between gap-4">
+    <div class="max-w-2xl">
+      <p class="flex items-center gap-2 text-sm font-bold text-amber-900"><i data-lucide="triangle-alert" class="h-4 w-4"></i> Model AI belum siap</p>
+      <p class="mt-1 text-sm leading-relaxed text-amber-800">Datanya sudah ada, tapi model belum siap dipakai. Klik tombol di kanan untuk melatih model dari data aktif, lalu kembali ke sini untuk Hitung AI.</p>
     </div>
     <a href="{{ url_for('latih') }}" class="inline-flex h-11 items-center gap-2 rounded-xl bg-tealbrand px-4 text-sm font-bold text-white transition hover:bg-deepteal">
       <i data-lucide="refresh-cw" class="h-4 w-4"></i> Latih Ulang Model
@@ -78,12 +90,15 @@
       <input type="date" id="tanggal_prediksi" name="tanggal_prediksi" min="{{ target_date.isoformat() }}" value="{{ selected_date }}" class="h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 outline-none transition focus:border-tealbrand focus:ring-2 focus:ring-tealbrand/20" required>
     </label>
     <label class="flex h-full flex-col justify-end gap-1.5">
-      <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Service Level</span>
+      <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Level Layanan</span>
       <select id="service_level" name="service_level" class="h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 outline-none transition focus:border-tealbrand focus:ring-2 focus:ring-tealbrand/20">
         {% for level in levels %}
-        <option value="{{ level }}" {{ 'selected' if (level|float - selected_level|float)|abs < 0.0001 else '' }}>{{ '%0.0f%%'|format(level|float * 100) }}</option>
+        {% set pct = (level|float * 100)|int %}
+        {% set label_level = 'Hemat Sisa' if pct <= 60 else ('Seimbang (Disarankan)' if pct == 80 else ('Cegah Stok Habis' if pct >= 90 else 'Menengah')) %}
+        <option value="{{ level }}" {{ 'selected' if (level|float - selected_level|float)|abs < 0.0001 else '' }}>{{ pct }}% · {{ label_level }}</option>
         {% endfor %}
       </select>
+      <span class="text-[11px] text-slate-500">60% Hemat Sisa · 80% Seimbang (Disarankan) · 90% Cegah Stok Habis.</span>
     </label>
     <label class="flex h-full flex-col justify-end gap-1.5">
       <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Periode</span>
@@ -137,10 +152,18 @@
         Angka ini sudah dibulatkan ke atas dan tidak negatif. Rumusnya <strong class="font-bold text-white">Q = ceil(max(0, y_hat + q_tau))</strong>,
         dengan <span class="font-bold text-white">y_hat</span> sebagai prediksi dasar dan <span class="font-bold text-white">q_tau</span> sebagai penyangga kuantil pada level layanan terpilih.
       </p>
-      <div class="prediksi-no-print mt-4 inline-flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-white/85">
-        <span>Prediksi Dasar (butir) <strong class="text-white">{{ dasar_tampil|angka }}</strong></span>
-        <span class="text-gold">+ Penyangga Kuantil Level {{ level_label }}% <strong class="text-white">{{ (buffer_tampil if buffer_tampil > 0 else 0)|angka }}</strong></span>
-        <span class="text-gold">Total Rekomendasi (dibulatkan ke atas) = <strong>Total Rekomendasi {{ total_tampil|angka }}</strong> butir.</span>
+      <div class="prediksi-no-print mt-4 grid gap-2 text-xs text-white/85 sm:grid-cols-2">
+        <div class="rounded-xl border border-white/15 bg-white/5 px-3 py-2">
+          <p class="font-bold text-white">Prediksi Dasar: {{ dasar_tampil|angka }} butir</p>
+          <p class="mt-0.5 text-white/70">Perkiraan rata-rata penjualan besok berdasarkan riwayat.</p>
+        </div>
+        <div class="rounded-xl border border-white/15 bg-white/5 px-3 py-2">
+          <p class="font-bold text-gold">Penyangga Kuantil {{ level_label }}%: +{{ (buffer_tampil if buffer_tampil > 0 else 0)|angka }} butir</p>
+          <p class="mt-0.5 text-white/70">Tambahan pengaman agar tidak kehabisan stok saat ramai.</p>
+        </div>
+      </div>
+      <div class="prediksi-no-print mt-2 inline-flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-gold/30 bg-gold/10 px-3 py-2 text-xs font-semibold text-white/90">
+        <span>Total Rekomendasi (dibulatkan ke atas) = <strong class="text-gold">{{ total_tampil|angka }}</strong> butir.</span>
       </div>
     </div>
     <div class="grid gap-3 sm:grid-cols-2 prediksi-no-print">

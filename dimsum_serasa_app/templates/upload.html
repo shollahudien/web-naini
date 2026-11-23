@@ -7,6 +7,9 @@
 {% set daftar_preview = preview_rows or [] %}
 {% set mode_default = upload_mode_default or ('append' if status else 'replace') %}
 {% set tahap = 1 if not status else (2 if training_status.status not in ('success',) else 3) %}
+{% set step1_done = status %}
+{% set step2_done = model_freshness.segar %}
+{% set step3_ready = step1_done and step2_done %}
 
 <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
   <div>
@@ -27,29 +30,61 @@
 </div>
 
 <div class="grid gap-3 sm:grid-cols-3">
-  <div class="rounded-2xl border p-4 shadow-card {{ 'border-teal-300 bg-teal-50/60' if tahap >= 1 else 'border-slate-200 bg-white' }}">
+  <div class="rounded-2xl border p-4 shadow-card {{ 'border-emerald-300 bg-emerald-50/70' if step1_done else 'border-slate-200 bg-white' }}">
     <div class="flex items-center justify-between gap-3">
-      <span class="inline-flex rounded-lg bg-tealbrand/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-tealbrand">Langkah 1</span>
-      <span class="grid h-7 w-7 place-items-center rounded-full {{ 'bg-tealbrand text-white' if status else 'bg-slate-100 text-slate-500' }}"><i data-lucide="check" class="h-3.5 w-3.5"></i></span>
+      <span class="inline-flex rounded-lg px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider {{ 'bg-emerald-100 text-emerald-700' if step1_done else 'bg-slate-100 text-slate-500' }}">Langkah 1</span>
+      <span class="grid h-7 w-7 place-items-center rounded-full {{ 'bg-emerald-600 text-white' if step1_done else 'bg-slate-100 text-slate-500' }}"><i data-lucide="{{ 'check' if step1_done else 'database' }}" class="h-3.5 w-3.5"></i></span>
     </div>
-    <p class="mt-3 font-display text-sm font-bold text-slate-900">Pilih template Excel</p>
-    <p class="mt-1 text-xs leading-relaxed text-slate-500">Kosong atau sudah terisi 208 hari contoh.</p>
+    <p class="mt-3 font-display text-sm font-bold text-slate-900">Data Siap</p>
+    <p class="mt-1 text-xs leading-relaxed {{ 'text-emerald-800' if step1_done else 'text-slate-500' }}">
+      {% if step1_done %}
+        Hijau: {{ ringkas.hari_operasional|default(status.hari_operasional, true)|default(0) }} hari operasional tersimpan ({{ ringkas.tanggal_mulai|default(status.tanggal_mulai, true)|tanggal_indo }} – {{ ringkas.tanggal_akhir|default(status.tanggal_akhir, true)|tanggal_indo }}).
+      {% else %}
+        Unggah Excel penjualan agar data harian siap dipakai.
+      {% endif %}
+    </p>
   </div>
-  <div class="rounded-2xl border p-4 shadow-card {{ 'border-teal-300 bg-teal-50/60' if tahap >= 2 else 'border-slate-200 bg-white' }}">
+
+  <div class="rounded-2xl border p-4 shadow-card {{ 'border-emerald-300 bg-emerald-50/70' if step2_done else ('border-amber-300 bg-amber-50/80' if step1_done else 'border-slate-200 bg-white') }}">
     <div class="flex items-center justify-between gap-3">
-      <span class="inline-flex rounded-lg bg-tealbrand/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-tealbrand">Langkah 2</span>
-      <span class="grid h-7 w-7 place-items-center rounded-full {{ 'bg-tealbrand text-white' if training_status.status == 'success' else 'bg-slate-100 text-slate-500' }}"><i data-lucide="check" class="h-3.5 w-3.5"></i></span>
+      <span class="inline-flex rounded-lg px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider {{ 'bg-emerald-100 text-emerald-700' if step2_done else ('bg-amber-100 text-amber-700' if step1_done else 'bg-slate-100 text-slate-500') }}">Langkah 2</span>
+      <span class="grid h-7 w-7 place-items-center rounded-full {{ 'bg-emerald-600 text-white' if step2_done else ('bg-amber-500 text-white' if step1_done else 'bg-slate-100 text-slate-500') }}"><i data-lucide="{{ 'check' if step2_done else 'brain-circuit' }}" class="h-3.5 w-3.5"></i></span>
     </div>
-    <p class="mt-3 font-display text-sm font-bold text-slate-900">Isi transaksi harian</p>
-    <p class="mt-1 text-xs leading-relaxed text-slate-500">Baris ganda otomatis dijumlahkan.</p>
+    <p class="mt-3 font-display text-sm font-bold text-slate-900">Model Siap</p>
+    <p class="mt-1 text-xs leading-relaxed {{ 'text-emerald-800' if step2_done else ('text-amber-800' if step1_done else 'text-slate-500') }}">
+      {% if step2_done %}
+        Hijau: model AI valid dan siap menghitung rekomendasi.
+      {% elif step1_done %}
+        Kuning: model belum dilatih atau perlu diperbarui setelah data berubah.
+      {% else %}
+        Setelah data siap, latih model agar bisa memprediksi.
+      {% endif %}
+    </p>
+    {% if step1_done and not step2_done %}
+      <form method="post" action="{{ url_for('latih_ulang') }}" class="mt-3">
+        <button type="submit" class="inline-flex items-center gap-2 rounded-lg bg-amber-500 px-3 py-2 text-xs font-bold text-white transition hover:bg-amber-600" {% if training_status.status == 'running' %}disabled{% endif %}>
+          <i data-lucide="refresh-cw" class="h-3.5 w-3.5"></i> Latih Ulang Model
+        </button>
+      </form>
+    {% endif %}
   </div>
-  <div class="rounded-2xl border p-4 shadow-card {{ 'border-teal-300 bg-teal-50/60' if tahap >= 3 else 'border-slate-200 bg-white' }}">
+
+  <div class="rounded-2xl border p-4 shadow-card {{ 'border-emerald-300 bg-emerald-50/70' if step3_ready else 'border-slate-200 bg-white' }}">
     <div class="flex items-center justify-between gap-3">
-      <span class="inline-flex rounded-lg bg-tealbrand/10 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-tealbrand">Langkah 3</span>
-      <span class="grid h-7 w-7 place-items-center rounded-full {{ 'bg-tealbrand text-white' if tahap >= 3 else 'bg-slate-100 text-slate-500' }}"><i data-lucide="check" class="h-3.5 w-3.5"></i></span>
+      <span class="inline-flex rounded-lg px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider {{ 'bg-emerald-100 text-emerald-700' if step3_ready else 'bg-slate-100 text-slate-500' }}">Langkah 3</span>
+      <span class="grid h-7 w-7 place-items-center rounded-full {{ 'bg-emerald-600 text-white' if step3_ready else 'bg-slate-100 text-slate-500' }}"><i data-lucide="{{ 'sparkles' if step3_ready else 'lock' }}" class="h-3.5 w-3.5"></i></span>
     </div>
-    <p class="mt-3 font-display text-sm font-bold text-slate-900">Unggah &amp; validasi</p>
-    <p class="mt-1 text-xs leading-relaxed text-slate-500">Data tersimpan sebagai dataset aktif.</p>
+    <p class="mt-3 font-display text-sm font-bold text-slate-900">Hitung Produksi Besok</p>
+    <p class="mt-1 text-xs leading-relaxed {{ 'text-emerald-800' if step3_ready else 'text-slate-500' }}">
+      {% if step3_ready %}
+        Semua siap. Lanjut hitung kebutuhan adonan dan porsi untuk besok.
+      {% else %}
+        Tombol akan aktif setelah Data Siap dan Model Siap berwarna hijau.
+      {% endif %}
+    </p>
+    <a href="{{ url_for('prediksi') if step3_ready else '#' }}" class="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-xs font-bold transition {{ 'bg-deepteal text-white hover:bg-tealbrand shadow-lg shadow-deepteal/20' if step3_ready else 'cursor-not-allowed bg-slate-200 text-slate-500 pointer-events-none' }}" {% if not step3_ready %}aria-disabled="true" tabindex="-1"{% endif %}>
+      <i data-lucide="wand-sparkles" class="h-3.5 w-3.5"></i> Hitung Produksi Besok
+    </a>
   </div>
 </div>
 
