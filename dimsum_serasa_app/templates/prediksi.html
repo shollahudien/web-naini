@@ -109,49 +109,31 @@
 
 <div class="print-area">
 <section class="prediksi-hero relative overflow-hidden rounded-3xl bg-gradient-to-br from-deepteal to-tealbrand gold-sheen p-6 text-white shadow-card sm:p-8">
-  <div class="relative grid gap-6 lg:grid-cols-[1.3fr_.7fr]">
-    <div>
-      <p class="text-[11px] font-bold uppercase tracking-[0.2em] text-white/70">Rekomendasi Total Adonan Dasar · {{ target_date|tanggal_indo }}</p>
-      <div class="mt-2 flex flex-wrap items-end gap-3">
-        <span class="font-display text-5xl font-extrabold leading-none tracking-tight sm:text-6xl">{{ total_tampil|angka }}</span>
-        <span class="pb-1 text-sm font-bold text-white/80">butir adonan dasar</span>
+  <div class="relative">
+    <p class="text-[11px] font-bold uppercase tracking-[0.2em] text-white/70">Rekomendasi untuk {{ target_date|tanggal_indo }}</p>
+    <div class="mt-2 flex flex-wrap items-end gap-3">
+      <span class="font-display text-5xl font-extrabold leading-none tracking-tight sm:text-6xl">{{ total_tampil|angka }}</span>
+      <span class="pb-1 text-sm font-bold text-white/80">butir adonan dasar</span>
+    </div>
+    <div class="mt-5 grid gap-3 sm:grid-cols-3">
+      <div class="rounded-2xl border border-white/15 bg-white/10 p-4">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-white/70">Prediksi Dasar</p>
+        <p class="mt-1 font-display text-2xl font-extrabold">{{ dasar_tampil|angka }}</p>
+        <p class="text-[11px] text-white/70">butir</p>
       </div>
-      <p class="mt-3 max-w-xl text-sm leading-relaxed text-white/80">
-        Angka ini sudah dibulatkan ke atas dan tidak negatif. Rumusnya <strong class="font-bold text-white">Q = ceil(max(0, y_hat + q_tau))</strong>,
-        dengan <span class="font-bold text-white">y_hat</span> sebagai prediksi dasar dan <span class="font-bold text-white">q_tau</span> sebagai penyangga kuantil pada level layanan terpilih.
-      </p>
-      <div class="prediksi-no-print mt-4 grid gap-2 text-xs text-white/85 sm:grid-cols-2">
-        <div class="rounded-xl border border-white/15 bg-white/5 px-3 py-2">
-          <p class="font-bold text-white">Prediksi Dasar: {{ dasar_tampil|angka }} butir</p>
-          <p class="mt-0.5 text-white/70">Perkiraan rata-rata penjualan besok berdasarkan riwayat.</p>
-        </div>
-        <div class="rounded-xl border border-white/15 bg-white/5 px-3 py-2">
-          <p class="font-bold text-gold">Penyangga Kuantil {{ level_label }}%: +{{ (buffer_tampil if buffer_tampil > 0 else 0)|angka }} butir</p>
-          <p class="mt-0.5 text-white/70">Tambahan pengaman agar tidak kehabisan stok saat ramai.</p>
-        </div>
+      <div class="rounded-2xl border border-gold/30 bg-gold/10 p-4">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-gold">Penyangga {{ level_label }}%</p>
+        <p class="mt-1 font-display text-2xl font-extrabold text-gold">+{{ (buffer_tampil if buffer_tampil > 0 else 0)|angka }}</p>
+        <p class="text-[11px] text-white/70">butir cadangan</p>
       </div>
-      <div class="prediksi-no-print mt-2 inline-flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-gold/30 bg-gold/10 px-3 py-2 text-xs font-semibold text-white/90">
-        <span>Total Rekomendasi (dibulatkan ke atas) = <strong class="text-gold">{{ total_tampil|angka }}</strong> butir.</span>
+      <div class="rounded-2xl border border-white/15 bg-white/10 p-4">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-white/70">Total Rekomendasi</p>
+        <p class="mt-1 font-display text-2xl font-extrabold">{{ total_tampil|angka }}</p>
+        <p class="text-[11px] text-white/70">butir (dibulatkan ke atas)</p>
       </div>
     </div>
-    <div class="grid gap-3 sm:grid-cols-2 prediksi-no-print">
-      <div class="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-md">
-        <p class="text-[11px] font-bold uppercase tracking-wider text-white/70">Estimasi Kecukupan Hari (%)</p>
-        <p class="mt-1 font-display text-3xl font-extrabold">{{ ((dampak_aktif.proporsi_hari_tercukupi|default(0))|float * 100)|persen }}%</p>
-        <p class="mt-1 text-[11px] text-white/70">Hold-out level {{ level_label }}%</p>
-      </div>
-      <div class="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-md">
-        <p class="text-[11px] font-bold uppercase tracking-wider text-white/70">Rata-rata Sisa (butir)</p>
-        <p class="mt-1 font-display text-3xl font-extrabold">{{ (dampak_aktif.rata_rata_sisa_butir|default(0))|desimal }}</p>
-        <p class="mt-1 text-[11px] text-white/70">Dari evaluasi model</p>
-      </div>
-    </div>
+    <p class="prediksi-no-print mt-4 text-xs text-white/70">Dasar + penyangga = rekomendasi produksi. Gunakan sebagai bahan pertimbangan, bukan keputusan otomatis.</p>
   </div>
-  <div class="prediksi-no-print relative mt-5 grid max-w-5xl gap-2 text-xs leading-relaxed text-white/80 sm:grid-cols-2">
-    <p class="rounded-xl border border-white/15 bg-white/5 px-3 py-2"><strong class="text-white">Data tersensor (censored demand):</strong> hari dengan stok habis (<code class="text-gold">Sisa &lt;= 0</code>) diperlakukan sebagai <strong class="text-white">batas bawah permintaan</strong>, bukan permintaan sebenarnya.</p>
-    <p class="rounded-xl border border-white/15 bg-white/5 px-3 py-2"><strong class="text-white">Status pendukung keputusan:</strong> rekomendasi kuantil (50%–95%, bawaan 80%, dibulatkan ke atas dalam butir) adalah <strong class="text-white">bahan pertimbangan perencanaan produksi</strong>, bukan keputusan otomatis.</p>
-  </div>
-  <p class="prediksi-no-print relative mt-2 max-w-5xl text-[11px] leading-relaxed text-white/70">Satuan output konsisten: <strong class="text-white">porsi dan butir</strong> (M=4, L=6, XL=8, Duo=6, Trio=8) dengan satu adonan dasar Original.</p>
 </section>
 
 {% if results %}
