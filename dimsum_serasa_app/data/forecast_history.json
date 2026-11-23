@@ -1,0 +1,44 @@
+[
+  {
+    "tanggal": "2026-07-28",
+    "periode": "harian",
+    "label_periode": "Harian",
+    "level_layanan": 0.8,
+    "prediksi_dasar_butir": 72.9,
+    "prediksi_total_butir": 73.0,
+    "prediksi_porsi": 52.3,
+    "aktual_butir": null,
+    "selisih_butir": null,
+    "status": "Menunggu data",
+    "dibuat": "2026-11-23T15:49:44",
+    "diperbarui": "2026-11-23T15:49:44"
+  },
+  {
+    "tanggal": "2026-07-29",
+    "periode": "harian",
+    "label_periode": "Harian",
+    "level_layanan": 0.8,
+    "prediksi_dasar_butir": 72.4,
+    "prediksi_total_butir": 80.0,
+    "prediksi_porsi": 52.0,
+    "aktual_butir": null,
+    "selisih_butir": null,
+    "status": "Menunggu data",
+    "dibuat": "2026-11-23T15:47:35",
+    "diperbarui": "2026-11-23T15:47:35"
+  },
+  {
+    "tanggal": "2026-11-06",
+    "periode": "harian",
+    "label_periode": "Harian",
+    "level_layanan": 0.8,
+    "prediksi_dasar_butir": 431.2,
+    "prediksi_total_butir": 593.0,
+    "prediksi_porsi": 89.7,
+    "aktual_butir": null,
+    "selisih_butir": null,
+    "status": "Menunggu data",
+    "dibuat": "2026-11-23T15:37:09",
+    "diperbarui": "2026-11-23T15:37:24"
+  }
+]

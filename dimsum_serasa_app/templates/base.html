@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="id" class="h-full">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#020617">
+  <title>{% block title %}Dimsum Serasa{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            display: ['Plus Jakarta Sans', 'Inter', 'ui-sans-serif', 'sans-serif']
+          },
+          colors: {
+            canvas: '#F6F7F5',
+            gold: '#D6B15A',
+            deepteal: '#062C24',
+            tealbrand: '#134E4A'
+          },
+          boxShadow: {
+            soft: '0 18px 50px -28px rgba(15, 23, 42, 0.35)',
+            card: '0 10px 30px -22px rgba(15, 23, 42, 0.30)',
+            goldglow: '0 0 60px rgba(214, 177, 90, 0.16)'
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    html { scroll-behavior: smooth; }
+    body { background-color: #F6F7F5; }
+    [data-lucide] { stroke-width: 1.8; }
+    :focus-visible { outline: 3px solid rgba(214, 177, 90, 0.9); outline-offset: 3px; }
+    main:focus { outline: none; }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+    }
+    .gold-sheen {
+      background-image: radial-gradient(circle at 85% 10%, rgba(214,177,90,.28), transparent 42%),
+                        radial-gradient(circle at 15% 90%, rgba(214,177,90,.12), transparent 38%);
+    }
+    .scroll-thin::-webkit-scrollbar { width: 7px; height: 7px; }
+    .scroll-thin::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+    .scroll-thin::-webkit-scrollbar-track { background: transparent; }
+    @media print {
+      html, body { background: #fff !important; }
+      body * { visibility: hidden !important; }
+      .print-area, .print-area * { visibility: visible !important; }
+      .print-area { position: absolute; left: 0; top: 0; width: 100%; padding: 0 !important; margin: 0 !important; }
+      aside, header, nav, footer, form, button, .no-print, .print-area .no-print { display: none !important; }
+      .print-card { box-shadow: none !important; border: 1px solid #cbd5e1 !important; border-radius: 0 !important; background: #fff !important; }
+      .print-card * { color: #0f172a !important; background: transparent !important; }
+      table { font-size: 11pt; }
+      @page { margin: 14mm; }
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-canvas font-sans text-slate-900 antialiased">
+  <a href="#konten" class="no-print sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-xl focus:bg-gold focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-deepteal">Lewati ke konten</a>
+  {% set active = request.endpoint %}
+  {% set status = dataset_status or {} %}
+
+  <aside class="no-print fixed inset-y-0 left-0 z-40 hidden w-72 flex-col bg-slate-950 px-5 py-6 lg:flex">
+    <a href="{{ url_for('upload') }}" class="flex items-center gap-3 rounded-2xl px-1 pb-6">
+      <span class="grid h-11 w-11 place-items-center rounded-2xl border border-gold/40 bg-gold/10 font-display text-sm font-extrabold tracking-wider text-gold">DS</span>
+      <span>
+        <span class="block font-display text-base font-bold text-white">Dimsum Serasa</span>
+        <span class="block text-[11px] font-medium uppercase tracking-[0.18em] text-slate-500">Production Intelligence</span>
+      </span>
+    </a>
+
+    <nav class="flex-1 space-y-1" aria-label="Navigasi utama">
+      <a href="{{ url_for('dashboard') }}" {{ 'aria-current=page' if active == 'dashboard' else '' }} class="group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition {{ 'bg-white/10 text-white' if active == 'dashboard' else 'text-slate-400 hover:bg-white/5 hover:text-white' }}">
+        <span class="absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-gold {{ '' if active == 'dashboard' else 'opacity-0' }}"></span>
+        <i data-lucide="layout-dashboard" class="h-4 w-4"></i>
+        Dashboard
+      </a>
+      <a href="{{ url_for('upload') }}" {{ 'aria-current=page' if active == 'upload' else '' }} class="group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition {{ 'bg-white/10 text-white' if active == 'upload' else 'text-slate-400 hover:bg-white/5 hover:text-white' }}">
+        <span class="absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-gold {{ '' if active == 'upload' else 'opacity-0' }}"></span>
+        <i data-lucide="upload-cloud" class="h-4 w-4"></i>
+        Unggah Data
+      </a>
+      <a href="{{ url_for('latih') }}" {{ 'aria-current=page' if active == 'latih' else '' }} class="group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition {{ 'bg-white/10 text-white' if active == 'latih' else 'text-slate-400 hover:bg-white/5 hover:text-white' }}">
+        <span class="absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-gold {{ '' if active == 'latih' else 'opacity-0' }}"></span>
+        <i data-lucide="refresh-cw" class="h-4 w-4"></i>
+        Latih Model
+      </a>
+      <a href="{{ url_for('prediksi') }}" {{ 'aria-current=page' if active == 'prediksi' else '' }} class="group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition {{ 'bg-white/10 text-white' if active == 'prediksi' else 'text-slate-400 hover:bg-white/5 hover:text-white' }}">
+        <span class="absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-gold {{ '' if active == 'prediksi' else 'opacity-0' }}"></span>
+        <i data-lucide="sparkles" class="h-4 w-4"></i>
+        Prediksi AI
+      </a>
+      <a href="{{ url_for('ringkasan') }}" {{ 'aria-current=page' if active == 'ringkasan' else '' }} class="group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition {{ 'bg-white/10 text-white' if active == 'ringkasan' else 'text-slate-400 hover:bg-white/5 hover:text-white' }}">
+        <span class="absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-gold {{ '' if active == 'ringkasan' else 'opacity-0' }}"></span>
+        <i data-lucide="chart-no-axes-combined" class="h-4 w-4"></i>
+        Ringkasan Varian
+      </a>
+      <a href="{{ url_for('evaluasi') }}" {{ 'aria-current=page' if active == 'evaluasi' else '' }} class="group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition {{ 'bg-white/10 text-white' if active == 'evaluasi' else 'text-slate-400 hover:bg-white/5 hover:text-white' }}">
+        <span class="absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-gold {{ '' if active == 'evaluasi' else 'opacity-0' }}"></span>
+        <i data-lucide="gauge" class="h-4 w-4"></i>
+        Evaluasi Model
+      </a>
+      <a href="{{ url_for('reset') }}" {{ 'aria-current=page' if active == 'reset' else '' }} class="group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition {{ 'bg-white/10 text-white' if active == 'reset' else 'text-slate-400 hover:bg-white/5 hover:text-white' }}">
+        <span class="absolute left-0 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-gold {{ '' if active == 'reset' else 'opacity-0' }}"></span>
+        <i data-lucide="rotate-ccw" class="h-4 w-4"></i>
+        Reset Data
+      </a>
+    </nav>
+
+    <div class="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+      <div class="mb-3 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-gold">
+        <i data-lucide="database" class="h-3.5 w-3.5"></i>
+        Dataset Aktif
+      </div>
+      {% if status %}
+        <p class="font-display text-sm font-bold text-white">{{ status.tanggal_mulai|tanggal_indo }}</p>
+        <p class="mb-3 text-xs text-slate-400">sampai {{ status.tanggal_akhir|tanggal_indo }}</p>
+        <dl class="grid grid-cols-2 gap-2 text-xs">
+          <div class="rounded-lg bg-white/5 p-2">
+            <dt class="text-slate-500">Hari operasional</dt>
+            <dd class="mt-0.5 font-bold text-white">{{ status.hari_operasional|default(0) }}</dd>
+          </div>
+          <div class="rounded-lg bg-white/5 p-2">
+            <dt class="text-slate-500">Stok habis</dt>
+            <dd class="mt-0.5 font-bold text-white">{{ status.hari_stok_habis|default(0) }}</dd>
+          </div>
+        </dl>
+      {% else %}
+        <p class="text-xs leading-relaxed text-slate-400">Data aktif: belum diunggah. Unggah Excel baku untuk mulai memprediksi.</p>
+      {% endif %}
+    </div>
+  </aside>
+
+  <div id="mobileOverlay" class="no-print fixed inset-0 z-40 hidden bg-slate-950/60 backdrop-blur-sm lg:hidden"></div>
+  <aside id="mobileDrawer" class="no-print fixed inset-y-0 left-0 z-50 w-[18rem] -translate-x-full bg-slate-950 px-5 py-6 transition-transform duration-300 lg:hidden">
+    <div class="mb-6 flex items-center justify-between">
+      <a href="{{ url_for('upload') }}" class="flex items-center gap-3">
+        <span class="grid h-10 w-10 place-items-center rounded-xl border border-gold/40 bg-gold/10 font-display text-sm font-extrabold text-gold">DS</span>
+        <span class="font-display font-bold text-white">Dimsum Serasa</span>
+      </a>
+      <button type="button" id="drawerClose" class="grid h-9 w-9 place-items-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white" aria-label="Tutup menu">
+        <i data-lucide="x" class="h-5 w-5"></i>
+      </button>
+    </div>
+    <nav class="space-y-1" aria-label="Navigasi seluler">
+      <a href="{{ url_for('dashboard') }}" {{ 'aria-current=page' if active == 'dashboard' else '' }} class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold {{ 'bg-white/10 text-white' if active == 'dashboard' else 'text-slate-400' }}"><i data-lucide="layout-dashboard" class="h-4 w-4"></i> Dashboard</a>
+      <a href="{{ url_for('upload') }}" {{ 'aria-current=page' if active == 'upload' else '' }} class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold {{ 'bg-white/10 text-white' if active == 'upload' else 'text-slate-400' }}"><i data-lucide="upload-cloud" class="h-4 w-4"></i> Unggah Data</a>
+      <a href="{{ url_for('latih') }}" {{ 'aria-current=page' if active == 'latih' else '' }} class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold {{ 'bg-white/10 text-white' if active == 'latih' else 'text-slate-400' }}"><i data-lucide="refresh-cw" class="h-4 w-4"></i> Latih Model</a>
+      <a href="{{ url_for('prediksi') }}" {{ 'aria-current=page' if active == 'prediksi' else '' }} class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold {{ 'bg-white/10 text-white' if active == 'prediksi' else 'text-slate-400' }}"><i data-lucide="sparkles" class="h-4 w-4"></i> Prediksi AI</a>
+      <a href="{{ url_for('ringkasan') }}" {{ 'aria-current=page' if active == 'ringkasan' else '' }} class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold {{ 'bg-white/10 text-white' if active == 'ringkasan' else 'text-slate-400' }}"><i data-lucide="chart-no-axes-combined" class="h-4 w-4"></i> Ringkasan Varian</a>
+      <a href="{{ url_for('evaluasi') }}" {{ 'aria-current=page' if active == 'evaluasi' else '' }} class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold {{ 'bg-white/10 text-white' if active == 'evaluasi' else 'text-slate-400' }}"><i data-lucide="gauge" class="h-4 w-4"></i> Evaluasi Model</a>
+      <a href="{{ url_for('reset') }}" {{ 'aria-current=page' if active == 'reset' else '' }} class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold {{ 'bg-white/10 text-white' if active == 'reset' else 'text-slate-400' }}"><i data-lucide="rotate-ccw" class="h-4 w-4"></i> Reset Data</a>
+    </nav>
+    <div class="mt-6 rounded-2xl border border-white/10 bg-white/5 p-4 text-xs text-slate-400">
+      <p class="mb-2 font-bold uppercase tracking-wider text-gold">Data aktif:</p>
+      {% if status %}
+        <p>{{ status.tanggal_mulai|tanggal_indo }} — {{ status.tanggal_akhir|tanggal_indo }}</p>
+        <p class="mt-1">{{ status.hari_operasional|default(0) }} hari operasional · {{ status.hari_stok_habis|default(0) }} hari stok habis</p>
+      {% else %}
+        <p>Belum diunggah</p>
+      {% endif %}
+    </div>
+  </aside>
+
+  <div class="min-h-screen lg:pl-72">
+    <div class="no-print border-b border-white/10 bg-deepteal text-white" aria-live="polite">
+      <div class="mx-auto flex w-full max-w-[1500px] flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs sm:px-6 lg:px-8">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span class="inline-flex items-center gap-1.5 font-bold text-gold">
+            <span class="h-1.5 w-1.5 rounded-full {{ 'bg-emerald-400' if status else 'bg-amber-400' }}"></span>
+            {{ 'Dataset Aktif' if status else 'Dataset Kosong' }}
+          </span>
+          <span class="text-white/70">Data aktif: {{ status.tanggal_mulai|tanggal_indo if status else '-' }} — {{ status.tanggal_akhir|tanggal_indo if status else '-' }}</span>
+          <span class="hidden text-white/60 sm:inline">{{ status.hari_operasional|default(0, true) if status else 0 }} hari operasional</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <span class="text-white/70">Model: <strong class="font-bold text-white">{{ training_status.status }}</strong></span>
+          <span class="rounded-full px-2 py-0.5 text-[11px] font-bold {{ 'bg-emerald-400/15 text-emerald-200' if model_freshness.segar else 'bg-amber-400/15 text-amber-200' }}">{{ model_freshness.label }}</span>
+          <a href="{{ url_for('dashboard') }}" class="font-bold text-gold hover:underline">Dashboard</a>
+        </div>
+      </div>
+    </div>
+    <header class="no-print sticky top-0 z-30 flex items-center justify-between border-b border-slate-200/80 bg-canvas/90 px-4 py-3 backdrop-blur lg:hidden">
+      <button type="button" id="drawerToggle" class="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm" aria-label="Buka menu">
+        <i data-lucide="menu" class="h-5 w-5"></i>
+      </button>
+      <span class="font-display text-sm font-bold text-slate-900">Dimsum Serasa</span>
+      <span class="grid h-10 w-10 place-items-center rounded-xl border border-gold/40 bg-gold/10 font-display text-xs font-extrabold text-gold">DS</span>
+    </header>
+
+    <main id="konten" tabindex="-1" class="mx-auto w-full max-w-[1500px] px-4 pb-24 pt-5 sm:px-6 lg:px-8 lg:pb-8 lg:pt-8">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <div class="mb-5 space-y-2">
+            {% for category, message in messages %}
+              {% set tone = {'success': 'border-emerald-200 bg-emerald-50 text-emerald-900', 'warning': 'border-amber-200 bg-amber-50 text-amber-900', 'danger': 'border-rose-200 bg-rose-50 text-rose-900', 'error': 'border-rose-200 bg-rose-50 text-rose-900', 'info': 'border-slate-200 bg-white text-slate-800'}.get(category, 'border-slate-200 bg-white text-slate-800') %}
+              {% set icon = {'success': 'circle-check-big', 'warning': 'triangle-alert', 'danger': 'circle-x', 'error': 'circle-x', 'info': 'info'}.get(category, 'info') %}
+              <div class="no-print flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm font-medium shadow-card {{ tone }}" role="alert">
+                <i data-lucide="{{ icon }}" class="mt-0.5 h-4 w-4 shrink-0"></i>
+                <span class="leading-relaxed">{{ message }}</span>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      {% endwith %}
+
+      {% block content %}{% endblock %}
+
+      <footer class="no-print mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-5 text-xs text-slate-500">
+        <span>Sistem Prediksi Penjualan Dimsum Serasa</span>
+        <span>Rekomendasi produksi sebagai bahan pertimbangan, bukan keputusan otomatis.</span>
+      </footer>
+
+      <nav class="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 border-t border-slate-200 bg-white/95 px-2 py-2 shadow-soft backdrop-blur lg:hidden" aria-label="Aksi cepat seluler">
+        <a href="{{ url_for('dashboard') }}" class="flex flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-bold text-slate-600 {{ 'text-tealbrand' if active == 'dashboard' else '' }}"><i data-lucide="layout-dashboard" class="h-4 w-4"></i> Dashboard</a>
+        <a href="{{ url_for('prediksi') }}" class="flex flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-bold text-slate-600 {{ 'text-tealbrand' if active == 'prediksi' else '' }}"><i data-lucide="sparkles" class="h-4 w-4"></i> Prediksi</a>
+        <a href="{{ url_for('latih') }}" class="flex flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-[11px] font-bold {{ 'text-tealbrand' if active == 'latih' else 'text-slate-600' }}"><i data-lucide="refresh-cw" class="h-4 w-4"></i> Latih Ulang Model</a>
+      </nav>
+    </main>
+  </div>
+
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>
+    (function () {
+      var drawer = document.getElementById('mobileDrawer');
+      var overlay = document.getElementById('mobileOverlay');
+      var openBtn = document.getElementById('drawerToggle');
+      var closeBtn = document.getElementById('drawerClose');
+      function setDrawer(open) {
+        if (!drawer || !overlay) return;
+        drawer.classList.toggle('translate-x-0', open);
+        drawer.classList.toggle('-translate-x-full', !open);
+        overlay.classList.toggle('hidden', !open);
+      }
+      if (openBtn) openBtn.addEventListener('click', function () { setDrawer(true); });
+      if (closeBtn) closeBtn.addEventListener('click', function () { setDrawer(false); });
+      if (overlay) overlay.addEventListener('click', function () { setDrawer(false); });
+      document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') setDrawer(false);
+      });
+      document.addEventListener('DOMContentLoaded', function () {
+        if (window.lucide) window.lucide.createIcons();
+      });
+    })();
+  </script>
+  <script>
+    (function () {
+      var card = document.querySelector('[data-training-card]');
+      if (!card) return;
+      var previous = card.getAttribute('data-training-status');
+      function render(state) {
+        var badge = card.querySelector('[data-training-badge]');
+        var detail = card.querySelector('[data-training-detail]');
+        var button = card.querySelector('[data-training-button]');
+        if (badge) badge.textContent = state.status || '-';
+        if (detail) detail.textContent = state.detail || '-';
+        if (button) button.disabled = state.status === 'running';
+        var changed = previous === 'running' && state.status !== 'running';
+        card.setAttribute('data-training-status', state.status);
+        if (changed) {
+          window.location.reload();
+          return;
+        }
+        if (state.status === 'running') {
+          window.setTimeout(load, 1500);
+        }
+      }
+      function load() {
+        fetch('/status-latih')
+          .then(function (response) { return response.json(); })
+          .then(render)
+          .catch(function () { window.setTimeout(load, 3000); });
+      }
+      if (card.getAttribute('data-training-status') === 'running') load();
+    })();
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,478 @@
+{% extends "base.html" %}
+{% block title %}Prediksi & Rekomendasi AI{% endblock %}
+{% block content %}
+{% set levels = service_levels|default([0.5, 0.6, 0.7, 0.8, 0.9, 0.95]) %}
+{% set level_aktif = results.level_layanan if results else selected_level|default(0.8) %}
+{% set level_label = '%0.0f'|format((level_aktif|float) * 100) %}
+{% set dampak_aktif = dampak_aktif if (dampak_aktif is defined and dampak_aktif) else (dampak_layanan.get(level_aktif|string) or {}) %}
+{% set rekomendasi_butir = rekomendasi_butir|default(0)|float %}
+{% set total_tampil = (ringkasan.total_butir if ringkasan else rekomendasi_butir)|float %}
+{% set dasar_tampil = (ringkasan.total_dasar_butir if ringkasan else (results.dasar_butir if results else 0))|float %}
+{% set buffer_tampil = total_tampil - dasar_tampil %}
+{% set alokasi_tampil = ringkasan.alokasi_aktif if ringkasan else (results.alokasi_aktif if results else []) %}
+{% set menu_tampil = per_menu if (ringkasan and rentang and rentang.jumlah_hari > 1) else (results.menu if results else []) %}
+{% set varian_tampil = per_varian if (ringkasan and rentang and rentang.jumlah_hari > 1) else (results.varian if results else []) %}
+{% set smart = smart_context or {} %}
+{% set periode = rentang.periode if rentang else selected_periode|default('harian', true) %}
+{% set label_periode = rentang.label_periode if rentang else period_options[periode].label %}
+
+<style>
+  .prediksi-no-print { display: initial; }
+  @media print {
+    .prediksi-no-print { display: none !important; }
+    .prediksi-tab-panel { display: none !important; }
+    [data-prediksi-panel="dapur"] { display: block !important; }
+    .prediksi-hero, .prediksi-hero * { background: transparent !important; color: #0f172a !important; box-shadow: none !important; }
+    .prediksi-hero { border-bottom: 2px solid #0f172a !important; }
+  }
+</style>
+
+<div class="mb-6 flex flex-wrap items-end justify-between gap-4 prediksi-no-print">
+  <div>
+    <p class="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-gold">
+      <i data-lucide="sparkles" class="h-3.5 w-3.5"></i> AI Production Planning
+    </p>
+    <h1 class="font-display text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl">Prediksi Penjualan &amp; Rekomendasi Produksi</h1>
+    <p class="mt-1 text-sm text-slate-500">Prediksi harian, mingguan, atau bulanan dengan penyangga level layanan dan alokasi dapur.</p>
+  </div>
+  <button type="button" id="printButton" class="inline-flex h-12 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-700 shadow-sm transition hover:border-slate-400 hover:bg-slate-50">
+    <i data-lucide="printer" class="h-4 w-4"></i>
+    Cetak Rencana Dapur
+    <span class="sr-only">Cetak Rencana Produksi</span>
+  </button>
+</div>
+
+{% if not (model_tersedia|default(true)) or model_error %}
+<section class="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-card prediksi-no-print">
+  <div class="flex flex-wrap items-start justify-between gap-4">
+    <div>
+      <p class="flex items-center gap-2 text-sm font-bold text-amber-900"><i data-lucide="triangle-alert" class="h-4 w-4"></i> Model AI belum siap dipakai</p>
+      <p class="mt-1 text-sm text-amber-800">{{ model_error or 'Artefak model belum lengkap. Latih ulang model dari data aktif sebelum membuat prediksi.' }}</p>
+    </div>
+    <a href="{{ url_for('latih') }}" class="inline-flex h-11 items-center gap-2 rounded-xl bg-tealbrand px-4 text-sm font-bold text-white transition hover:bg-deepteal">
+      <i data-lucide="refresh-cw" class="h-4 w-4"></i> Latih Ulang Model
+    </a>
+  </div>
+</section>
+{% endif %}
+
+<section data-training-card data-training-status="{{ training_status.status }}" class="no-print mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-teal-200 bg-teal-50/70 p-4 shadow-card">
+  <div>
+    <p class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-tealbrand">
+      <i data-lucide="refresh-cw" class="h-3.5 w-3.5"></i> Model AI · <span data-training-badge>{{ training_status.status }}</span>
+    </p>
+    <p class="mt-1 text-sm text-slate-600">Pembaruan model mengikuti dataset aktif yang sedang dipakai.</p>
+  </div>
+  <form action="/retrain" method="post" class="flex flex-wrap items-center gap-2">
+    <button type="submit" class="inline-flex h-11 items-center gap-2 rounded-xl bg-tealbrand px-4 text-sm font-bold text-white transition hover:bg-deepteal">
+      <i data-lucide="play" class="h-4 w-4"></i> Latih Ulang Model
+    </button>
+  </form>
+</section>
+
+<form id="predictionForm" method="post" action="{{ url_for('prediksi') }}" class="no-print mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-card">
+  <p class="mb-4 flex items-center gap-2 text-sm font-bold text-slate-800"><i data-lucide="sliders-horizontal" class="h-4 w-4 text-tealbrand"></i> Panel Kontrol Prediksi</p>
+  <div class="grid grid-cols-1 items-end gap-3 md:grid-cols-[1.25fr_.9fr_.9fr_auto]">
+    <label class="flex h-full flex-col justify-end gap-1.5">
+      <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Tanggal Prediksi</span>
+      <input type="date" id="tanggal_prediksi" name="tanggal_prediksi" min="{{ target_date.isoformat() }}" value="{{ selected_date }}" class="h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 outline-none transition focus:border-tealbrand focus:ring-2 focus:ring-tealbrand/20" required>
+    </label>
+    <label class="flex h-full flex-col justify-end gap-1.5">
+      <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Service Level</span>
+      <select id="service_level" name="service_level" class="h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 outline-none transition focus:border-tealbrand focus:ring-2 focus:ring-tealbrand/20">
+        {% for level in levels %}
+        <option value="{{ level }}" {{ 'selected' if (level|float - selected_level|float)|abs < 0.0001 else '' }}>{{ '%0.0f%%'|format(level|float * 100) }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="flex h-full flex-col justify-end gap-1.5">
+      <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Periode</span>
+      <select id="periode" name="periode" class="h-12 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 outline-none transition focus:border-tealbrand focus:ring-2 focus:ring-tealbrand/20">
+        {% for key, option in period_options.items() %}
+        <option value="{{ key }}" {{ 'selected' if key == periode else '' }}>{{ option.label }} · {{ option.hari }} hari</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="flex items-end gap-2">
+      <button type="submit" class="inline-flex h-12 items-center gap-2 rounded-xl bg-gold px-4 text-sm font-bold text-deepteal shadow-sm transition hover:brightness-95">
+        <i data-lucide="wand-sparkles" class="h-4 w-4"></i> Hitung AI
+      </button>
+      <button type="button" id="printButtonForm" class="inline-flex h-12 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-700 transition hover:bg-slate-50">
+        <i data-lucide="printer" class="h-4 w-4"></i> Cetak
+      </button>
+    </div>
+  </div>
+  <input type="hidden" id="tanggal" name="tanggal" min="{{ target_date.isoformat() }}" max="{{ target_date.isoformat() }}" value="{{ selected_date }}">
+  <input type="hidden" id="level_layanan" name="level_layanan" value="{{ selected_level }}">
+  <p class="mt-3 text-xs text-slate-500">Data terakhir {{ tanggal_terakhir|tanggal_indo }}. Pilih tanggal setelah itu; kosong atau tanggal yang sudah lewat akan ditolak.</p>
+</form>
+
+<section class="mb-6 rounded-2xl border {{ 'border-amber-200 bg-amber-50' if smart.perlu_perhatian else 'border-teal-200 bg-teal-50/80' }} p-4 shadow-card prediksi-no-print">
+  <div class="flex flex-wrap items-start justify-between gap-4">
+    <div class="flex max-w-3xl items-start gap-3">
+      <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl {{ 'bg-amber-100 text-amber-700' if smart.perlu_perhatian else 'bg-tealbrand/10 text-tealbrand' }}"><i data-lucide="bell-ring" class="h-5 w-5"></i></span>
+      <div>
+        <p class="text-sm font-bold {{ 'text-amber-900' if smart.perlu_perhatian else 'text-tealbrand' }}">Smart Production Alert</p>
+        <p class="mt-1 text-sm leading-relaxed {{ 'text-amber-800' if smart.perlu_perhatian else 'text-slate-600' }}">{{ smart.message or 'Isi tanggal dan level layanan, lalu jalankan Hitung AI untuk melihat kondisi produksi hari target.' }}</p>
+      </div>
+    </div>
+    {% if smart.conditions %}
+    <div class="flex flex-wrap gap-1.5">
+      {% for condition in smart.conditions %}<span class="rounded-full bg-white/80 px-2.5 py-1 text-[11px] font-bold {{ 'text-amber-700' if smart.perlu_perhatian else 'text-tealbrand' }}">{{ condition }}</span>{% endfor %}
+    </div>
+    {% endif %}
+  </div>
+</section>
+
+<div class="print-area">
+<section class="prediksi-hero relative overflow-hidden rounded-3xl bg-gradient-to-br from-deepteal to-tealbrand gold-sheen p-6 text-white shadow-card sm:p-8">
+  <div class="relative grid gap-6 lg:grid-cols-[1.3fr_.7fr]">
+    <div>
+      <p class="text-[11px] font-bold uppercase tracking-[0.2em] text-white/70">Rekomendasi Total Adonan Dasar · {{ target_date|tanggal_indo }}</p>
+      <div class="mt-2 flex flex-wrap items-end gap-3">
+        <span class="font-display text-5xl font-extrabold leading-none tracking-tight sm:text-6xl">{{ total_tampil|angka }}</span>
+        <span class="pb-1 text-sm font-bold text-white/80">butir adonan dasar</span>
+      </div>
+      <p class="mt-3 max-w-xl text-sm leading-relaxed text-white/80">
+        Angka ini sudah dibulatkan ke atas dan tidak negatif. Rumusnya <strong class="font-bold text-white">Q = ceil(max(0, y_hat + q_tau))</strong>,
+        dengan <span class="font-bold text-white">y_hat</span> sebagai prediksi dasar dan <span class="font-bold text-white">q_tau</span> sebagai penyangga kuantil pada level layanan terpilih.
+      </p>
+      <div class="prediksi-no-print mt-4 inline-flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-white/85">
+        <span>Prediksi Dasar (butir) <strong class="text-white">{{ dasar_tampil|angka }}</strong></span>
+        <span class="text-gold">+ Penyangga Kuantil Level {{ level_label }}% <strong class="text-white">{{ (buffer_tampil if buffer_tampil > 0 else 0)|angka }}</strong></span>
+        <span class="text-gold">Total Rekomendasi (dibulatkan ke atas) = <strong>Total Rekomendasi {{ total_tampil|angka }}</strong> butir.</span>
+      </div>
+    </div>
+    <div class="grid gap-3 sm:grid-cols-2 prediksi-no-print">
+      <div class="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-md">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-white/70">Estimasi Kecukupan Hari (%)</p>
+        <p class="mt-1 font-display text-3xl font-extrabold">{{ ((dampak_aktif.proporsi_hari_tercukupi|default(0))|float * 100)|persen }}%</p>
+        <p class="mt-1 text-[11px] text-white/70">Hold-out level {{ level_label }}%</p>
+      </div>
+      <div class="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-md">
+        <p class="text-[11px] font-bold uppercase tracking-wider text-white/70">Rata-rata Sisa (butir)</p>
+        <p class="mt-1 font-display text-3xl font-extrabold">{{ (dampak_aktif.rata_rata_sisa_butir|default(0))|desimal }}</p>
+        <p class="mt-1 text-[11px] text-white/70">Dari evaluasi model</p>
+      </div>
+    </div>
+  </div>
+  <p class="prediksi-no-print relative mt-5 max-w-4xl text-xs leading-relaxed text-white/70">
+    Rekomendasi dipakai sebagai <strong class="text-white">batas bawah permintaan</strong> produksi, bukan angka pasti. Angka ini merupakan
+    <strong class="text-white">bahan pertimbangan keputusan produksi</strong> dan tetap perlu disesuaikan dengan kondisi dapur.
+  </p>
+</section>
+
+{% if results %}
+<section class="mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-card prediksi-no-print">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <p class="text-sm font-bold text-slate-800">Rekomendasi 3 Skenario Produksi Cepat</p>
+      <p class="mt-1 text-xs text-slate-500">Klik kartu untuk memakai level layanan tersebut, lalu hitung ulang.</p>
+    </div>
+    <span class="rounded-full bg-tealbrand/10 px-3 py-1 text-[11px] font-bold text-tealbrand">Level aktif {{ level_label }}%</span>
+  </div>
+  <div class="mt-4 grid gap-3 md:grid-cols-3">
+    {% for card in skenario %}
+    <article data-scenario-card data-level="{{ card.utama.level }}" role="button" tabindex="0" class="cursor-pointer rounded-2xl border p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-card {{ 'border-teal-300 bg-teal-50/70' if card.disarankan else ('border-amber-200 bg-amber-50/70' if card.gaya == 'warning' else 'border-emerald-200 bg-emerald-50/70') }}">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <p class="text-sm font-bold text-slate-900">{{ card.judul }} ({{ card.utama.label }})</p>
+          <p class="mt-0.5 text-[11px] font-semibold text-slate-500">{{ card.subjudul }}</p>
+        </div>
+        {% if card.disarankan %}<span class="rounded-full bg-tealbrand px-2 py-0.5 text-[10px] font-bold text-white">Disarankan</span>{% endif %}
+      </div>
+      <p class="mt-3 font-display text-3xl font-extrabold text-deepteal">{{ card.utama.total|angka }}</p>
+      <p class="text-[11px] font-semibold text-slate-500">butir total</p>
+      <div class="mt-3 grid grid-cols-2 gap-2 text-[11px] font-semibold text-slate-600">
+        <div class="rounded-lg bg-white/70 p-2">Kecukupan<br><strong class="text-slate-900">{{ (card.utama.cukup|float * 100)|persen }}%</strong></div>
+        <div class="rounded-lg bg-white/70 p-2">Sisa rata-rata<br><strong class="text-slate-900">{{ card.utama.sisa|desimal }}</strong></div>
+      </div>
+      <p class="mt-2 text-[11px] text-slate-500">Klik untuk pakai Level {{ card.utama.label }}</p>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<section class="mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-card">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <p class="text-sm font-bold text-slate-800">{{ 'Rekomendasi Alokasi Dapur' if results else 'Rincian Prediksi per Varian–Ukuran' }}</p>
+      <p class="mt-1 text-xs text-slate-500">Rincian Prediksi per Varian–Ukuran berdasarkan proporsi 28 hari operasional terakhir.</p>
+    </div>
+    <button type="button" class="no-print inline-flex h-10 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 transition hover:bg-slate-50" id="printAllocationButton">
+      <i data-lucide="printer" class="h-4 w-4"></i> Cetak Alokasi Dapur
+    </button>
+  </div>
+
+  <div class="no-print mt-4 flex flex-wrap gap-2 border-b border-slate-200 pb-3" role="tablist" aria-label="Tampilan rincian prediksi">
+    <button type="button" data-prediksi-tab="dapur" class="rounded-xl bg-tealbrand px-3 py-2 text-xs font-bold text-white">Alokasi Dapur (Proporsi 28 Hari)</button>
+    <button type="button" data-prediksi-tab="langsung" class="rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold text-slate-600">Prediksi Varian–Ukuran Langsung</button>
+    <button type="button" data-prediksi-tab="varian" class="rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold text-slate-600">Prediksi Tingkat Varian</button>
+  </div>
+
+  <div data-prediksi-panel="dapur" class="prediksi-tab-panel mt-4">
+    <p class="mb-3 text-xs font-bold uppercase tracking-wider text-tealbrand">Alokasi Dapur 17 Kombinasi Aktif</p>
+    <p class="mb-3 text-xs text-slate-500">Alokasi Prediksi Varian ke Ukuran · Alokasi Dapur (17 Kombinasi Aktif) membagi total rekomendasi ke kombinasi varian–ukuran yang benar-benar diproduksi.</p>
+    <div class="overflow-x-auto">
+      <table class="w-full min-w-[560px] text-left text-sm">
+        <thead class="text-[11px] uppercase tracking-wider text-slate-500">
+          <tr><th class="py-2">Varian</th><th class="py-2">Ukuran</th><th class="py-2 text-right">Estimasi Porsi</th><th class="py-2 text-right">Target Butir</th></tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100">
+          {% for row in alokasi_tampil %}
+          <tr>
+            <td class="py-2 font-semibold text-slate-800">{{ row.Varian }}</td>
+            <td class="py-2 text-slate-600">{{ row.Ukuran }}</td>
+            <td class="py-2 text-right text-slate-700">{{ row.alokasi_porsi|desimal }}</td>
+            <td class="py-2 text-right font-bold text-deepteal">{{ row.alokasi_butir|angka }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" class="py-6 text-center text-sm text-slate-500">Jalankan Hitung AI untuk melihat alokasi dapur.</td></tr>
+          {% endfor %}
+        </tbody>
+        <tfoot class="border-t-2 border-slate-200 font-bold text-slate-900">
+          <tr>
+            <td colspan="3" class="py-3">Total adonan dasar</td>
+            <td class="py-3 text-right text-tealbrand">{{ total_tampil|angka }} butir</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
+
+  <div data-prediksi-panel="langsung" class="prediksi-tab-panel mt-4 hidden">
+    <p class="mb-3 text-xs font-bold uppercase tracking-wider text-tealbrand">Prediksi Varian–Ukuran Langsung</p>
+    <p class="mb-3 text-xs text-slate-500">Hasil langsung model <strong>rf_menu_ukuran</strong> tanpa dibagi memakai proporsi 28 hari.</p>
+    <div class="overflow-x-auto">
+      <table class="w-full min-w-[560px] text-left text-sm">
+        <thead class="text-[11px] uppercase tracking-wider text-slate-500">
+          <tr><th class="py-2">Varian</th><th class="py-2">Ukuran</th><th class="py-2 text-right">Prediksi Porsi</th><th class="py-2 text-right">Prediksi Butir</th></tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100">
+          {% for row in menu_tampil %}
+          <tr>
+            <td class="py-2 font-semibold text-slate-800">{{ row.Varian }}</td>
+            <td class="py-2 text-slate-600">{{ row.Ukuran }}</td>
+            <td class="py-2 text-right text-slate-700">{{ row.prediksi_porsi|desimal }}</td>
+            <td class="py-2 text-right font-bold text-deepteal">{{ row.prediksi_butir|angka }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" class="py-6 text-center text-sm text-slate-500">Belum ada hasil prediksi langsung.</td></tr>
+          {% endfor %}
+        </tbody>
+        <tfoot class="border-t-2 border-slate-200 font-bold text-slate-900">
+          <tr>
+            <td colspan="3" class="py-3">Total prediksi butir</td>
+            <td class="py-3 text-right text-tealbrand">{{ menu_tampil|sum(attribute='prediksi_butir')|angka }}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
+
+  <div data-prediksi-panel="varian" class="prediksi-tab-panel mt-4 hidden">
+    <p class="mb-3 text-xs font-bold uppercase tracking-wider text-tealbrand">Prediksi Tingkat Varian</p>
+    <p class="mb-3 text-xs text-slate-500">Hasil agregat model <strong>rf_varian</strong> untuk enam varian yang aktif.</p>
+    <div class="overflow-x-auto">
+      <table class="w-full min-w-[420px] text-left text-sm">
+        <thead class="text-[11px] uppercase tracking-wider text-slate-500">
+          <tr><th class="py-2">Varian</th><th class="py-2 text-right">Prediksi Porsi</th><th class="py-2 text-right">Prediksi Butir</th></tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100">
+          {% for row in varian_tampil %}
+          <tr>
+            <td class="py-2 font-semibold text-slate-800">{{ row.Varian }}</td>
+            <td class="py-2 text-right text-slate-700">{{ row.prediksi_porsi|desimal }}</td>
+            <td class="py-2 text-right font-bold text-deepteal">{{ row.prediksi_butir|angka }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="3" class="py-6 text-center text-sm text-slate-500">Belum ada hasil prediksi tingkat varian.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+</div>
+
+{% if results %}
+<section class="mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-card no-print">
+  <div class="grid gap-5 lg:grid-cols-[1.15fr_.85fr]">
+    <div>
+      <p class="text-sm font-bold text-slate-800">Penjelasan Faktor Utama AI</p>
+      <p class="mt-1 text-xs text-slate-500">Top-5 Faktor Penentu AI · Feature Importance dari model adonan dasar.</p>
+      <div class="mt-4 space-y-3">
+        {% for item in model_insight %}
+        <div>
+          <div class="flex items-center justify-between gap-3 text-xs font-semibold text-slate-700">
+            <span>{{ item.label }}</span>
+            <span class="text-tealbrand">{{ (item.penting * 100)|desimal }}%</span>
+          </div>
+          <div class="mt-1 h-2 overflow-hidden rounded-full bg-slate-100">
+            <div class="h-full rounded-full bg-gradient-to-r from-deepteal to-gold" style="width: {{ (item.penting * 100)|desimal }}%"></div>
+          </div>
+        </div>
+        {% else %}
+        <p class="text-sm text-slate-500">Feature Importance belum tersedia.</p>
+        {% endfor %}
+      </div>
+    </div>
+    <div>
+      <p class="text-sm font-bold text-slate-800">Perbandingan Level Layanan & Dampak Historis</p>
+      <p class="mt-1 text-xs text-slate-500">Pilih level layanan sesuai toleransi sisa dan risiko kehabisan.</p>
+      <div class="mt-4 overflow-x-auto">
+        <table class="w-full min-w-[420px] text-left text-xs">
+          <thead class="text-[11px] uppercase tracking-wider text-slate-500">
+            <tr><th class="py-2">Level</th><th class="py-2 text-right">Penyangga</th><th class="py-2 text-right">Total</th><th class="py-2 text-right">Cukup</th><th class="py-2 text-right">Sisa</th></tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            {% for row in results.perbandingan %}
+            <tr class="{{ 'bg-teal-50 font-bold text-tealbrand' if row.aktif else 'text-slate-700' }}">
+              <td class="py-2">{{ row.label }}{% if row.aktif %} · aktif{% endif %}</td>
+              <td class="py-2 text-right">{{ row.penyangga|angka }}</td>
+              <td class="py-2 text-right">{{ row.total|angka }}</td>
+              <td class="py-2 text-right">{{ (dampak_layanan.get(row.label|replace('%','')|string, {}).get('proporsi_hari_tercukupi', 0)|float * 100)|persen }}%</td>
+              <td class="py-2 text-right">{{ dampak_layanan.get(row.label|replace('%','')|string, {}).get('rata_rata_sisa_butir', 0)|desimal }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+{% endif %}
+
+<section class="mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-card no-print">
+  <p class="text-sm font-bold text-slate-800">Rekap Prediksi {{ label_periode }}</p>
+  <p class="mt-1 text-xs text-slate-500">{{ rentang.jumlah_hari if rentang else 1 }} hari berturut-turut mulai {{ (rentang.tanggal_mulai if rentang else target_date)|tanggal_indo }}.</p>
+  <div class="mt-4 overflow-x-auto">
+    <table class="w-full min-w-[560px] text-left text-sm">
+      <thead class="text-[11px] uppercase tracking-wider text-slate-500">
+        <tr><th class="py-2">Tanggal</th><th class="py-2 text-right">Prediksi Dasar</th><th class="py-2 text-right">Penyangga</th><th class="py-2 text-right">Total Rekomendasi</th><th class="py-2 text-right">Porsi</th></tr>
+      </thead>
+      <tbody class="divide-y divide-slate-100">
+        {% for row in harian %}
+        <tr>
+          <td class="py-2 font-semibold text-slate-800">{{ row.tanggal|tanggal_indo }}</td>
+          <td class="py-2 text-right text-slate-600">{{ row.dasar_butir|angka }}</td>
+          <td class="py-2 text-right text-slate-600">{{ row.kuantil|angka }}</td>
+          <td class="py-2 text-right font-bold text-deepteal">{{ row.total_butir|angka }}</td>
+          <td class="py-2 text-right text-slate-700">{{ row.porsi|desimal }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="py-6 text-center text-sm text-slate-500">Belum ada rekap harian. Jalankan Hitung AI.</td></tr>
+        {% endfor %}
+      </tbody>
+      <tfoot class="border-t-2 border-slate-200 font-bold text-slate-900">
+        <tr>
+          <td class="py-3">Total {{ label_periode }}</td>
+          <td class="py-3 text-right">{{ (ringkasan.total_dasar_butir if ringkasan else dasar_tampil)|angka }}</td>
+          <td class="py-3 text-right">-</td>
+          <td class="py-3 text-right text-tealbrand">{{ total_tampil|angka }}</td>
+          <td class="py-3 text-right">{{ (ringkasan.total_porsi if ringkasan else 0)|desimal }}</td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+  <p class="mt-3 text-xs text-slate-500">Akumulasi {{ label_periode }} memakai penyangga kuantil yang sama pada setiap hari.</p>
+</section>
+
+<section class="mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-card no-print">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <p class="text-sm font-bold text-slate-800">Riwayat Prediksi vs Aktual</p>
+      <p class="mt-1 text-xs text-slate-500">{{ forecast_summary.total }} prediksi · {{ forecast_summary.tercocok }} tercocok · {{ forecast_summary.menunggu }} menunggu data.</p>
+    </div>
+    <span class="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-bold text-slate-600">Rata-rata selisih {{ forecast_summary.rata_selisih_butir|desimal }} butir</span>
+  </div>
+  <div class="mt-4 overflow-x-auto">
+    <table class="w-full min-w-[640px] text-left text-sm">
+      <thead class="text-[11px] uppercase tracking-wider text-slate-500">
+        <tr><th class="py-2">Tanggal</th><th class="py-2">Periode</th><th class="py-2 text-right">Level</th><th class="py-2 text-right">Prediksi Dasar</th><th class="py-2 text-right">Rekomendasi Kuantil</th><th class="py-2 text-right">Aktual Terjual</th><th class="py-2 text-right">Selisih</th><th class="py-2">Status Tercukupi / Menunggu Data</th></tr>
+      </thead>
+      <tbody class="divide-y divide-slate-100">
+        {% for row in forecast_history %}
+        <tr>
+          <td class="py-2 font-semibold text-slate-800">{{ row.tanggal|tanggal_indo }}</td>
+          <td class="py-2 text-slate-600">{{ row.periode }}</td>
+          <td class="py-2 text-right text-slate-600">{{ (row.level_layanan * 100)|int }}%</td>
+          <td class="py-2 text-right text-slate-600">{{ row.prediksi_dasar_butir|angka }}</td>
+          <td class="py-2 text-right font-bold text-deepteal">{{ row.prediksi_total_butir|angka }}</td>
+          <td class="py-2 text-right text-slate-600">{{ row.aktual_butir|angka if row.aktual_butir is not none else '-' }}</td>
+          <td class="py-2 text-right text-slate-600">{{ row.selisih_butir|angka if row.selisih_butir is not none else '-' }}</td>
+          <td class="py-2"><span class="rounded-full px-2.5 py-1 text-[11px] font-bold {{ 'bg-emerald-100 text-emerald-700' if row.status == 'Tercocok' else 'bg-amber-100 text-amber-700' }}">{{ row.status }}</span></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="py-6 text-center text-sm text-slate-500">Belum ada riwayat prediksi.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    var form = document.getElementById('predictionForm');
+    var visibleDate = document.getElementById('tanggal_prediksi');
+    var hiddenDate = document.getElementById('tanggal');
+    var visibleLevel = document.getElementById('service_level');
+    var hiddenLevel = document.getElementById('level_layanan');
+    var printButton = document.getElementById('printButton');
+    var printButtonForm = document.getElementById('printButtonForm');
+    var printAllocationButton = document.getElementById('printAllocationButton');
+
+    if (form) {
+      form.addEventListener('submit', function () {
+        if (hiddenDate && visibleDate) hiddenDate.value = visibleDate.value;
+        if (hiddenLevel && visibleLevel) hiddenLevel.value = visibleLevel.value;
+      });
+    }
+
+    [printButton, printButtonForm, printAllocationButton].forEach(function (button) {
+      if (button) button.addEventListener('click', function () { window.print(); });
+    });
+
+    var tabs = Array.prototype.slice.call(document.querySelectorAll('[data-prediksi-tab]'));
+    var panels = Array.prototype.slice.call(document.querySelectorAll('[data-prediksi-panel]'));
+    function activateTab(key) {
+      tabs.forEach(function (tab) {
+        var active = tab.getAttribute('data-prediksi-tab') === key;
+        tab.className = active
+          ? 'rounded-xl bg-tealbrand px-3 py-2 text-xs font-bold text-white'
+          : 'rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold text-slate-600';
+        tab.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      panels.forEach(function (panel) {
+        panel.classList.toggle('hidden', panel.getAttribute('data-prediksi-panel') !== key);
+      });
+    }
+    tabs.forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        activateTab(tab.getAttribute('data-prediksi-tab'));
+      });
+    });
+
+    Array.prototype.slice.call(document.querySelectorAll('[data-scenario-card]')).forEach(function (card) {
+      function choose() {
+        var level = card.getAttribute('data-level');
+        if (visibleLevel) visibleLevel.value = level;
+        if (hiddenLevel) hiddenLevel.value = level;
+        if (!form) return;
+        if (typeof form.requestSubmit === 'function') form.requestSubmit();
+        else form.submit();
+      }
+      card.addEventListener('click', choose);
+      card.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          choose();
+        }
+      });
+    });
+  })();
+</script>
+{% endblock %}

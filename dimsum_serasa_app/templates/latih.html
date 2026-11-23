@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}Latih Model AI{% endblock %}
+{% block content %}
+{% set status = dataset_status or {} %}
+{% set bisa_latih = status and (status.hari_operasional|default(0)) >= 20 %}
+
+<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+  <div>
+    <p class="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-gold">
+      <i data-lucide="refresh-cw" class="h-3.5 w-3.5"></i> Continuous Training
+    </p>
+    <h1 class="font-display text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl">Latih Model AI</h1>
+    <p class="mt-1 text-sm text-slate-500">Perbarui ketiga model Random Forest dari dataset aktif tanpa mengubah alur unggah berkas.</p>
+  </div>
+  <div class="flex flex-wrap gap-2">
+    <a href="{{ url_for('upload') }}" class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 shadow-sm transition hover:border-teal-300 hover:text-tealbrand">
+      <i data-lucide="upload-cloud" class="h-4 w-4"></i> Unggah Berkas
+    </a>
+    <a href="{{ url_for('evaluasi') }}" class="inline-flex items-center gap-2 rounded-xl border border-teal-200 bg-white px-4 py-2.5 text-sm font-bold text-tealbrand shadow-sm transition hover:bg-teal-50">
+      <i data-lucide="gauge" class="h-4 w-4"></i> Lihat Evaluasi
+    </a>
+  </div>
+</div>
+
+<section data-training-card data-training-status="{{ training_status.status }}" class="overflow-hidden rounded-2xl border border-teal-200 bg-white shadow-card">
+  <div class="flex flex-wrap items-start justify-between gap-4 border-b border-teal-100 bg-gradient-to-r from-deepteal to-tealbrand p-5 text-white">
+    <div>
+      <p class="mb-1 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-gold">
+        <i data-lucide="sparkles" class="h-3.5 w-3.5"></i> Pelatihan Terkini
+      </p>
+      <h2 class="font-display text-lg font-bold">Latih Ulang Ketiga Model AI</h2>
+      <p data-training-detail class="mt-1 max-w-2xl text-sm text-white/80">{{ training_status.detail }}</p>
+    </div>
+    <form method="post" action="{{ url_for('retrain') }}">
+      <button type="submit" data-training-button
+              class="inline-flex items-center gap-2 rounded-xl bg-gold px-5 py-2.5 text-sm font-extrabold text-deepteal shadow-lg shadow-deepteal/20 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
+              {% if training_status.status == 'running' or not bisa_latih %}disabled{% endif %}>
+        <i data-lucide="play" class="h-4 w-4"></i> Latih Ulang Model dari Data Aktif
+      </button>
+    </form>
+  </div>
+  <div class="grid gap-px bg-teal-100 sm:grid-cols-3">
+    <div class="bg-white p-4">
+      <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Tahap 1 · Validasi data</p>
+      <p class="mt-1 text-sm font-bold {{ 'text-tealbrand' if status else 'text-slate-500' }}">{{ 'Dataset aktif tersedia' if status else 'Menunggu unggahan' }}</p>
+    </div>
+    <div class="bg-white p-4">
+      <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Tahap 2 · Latih model</p>
+      <p class="mt-1 text-sm font-bold {{ 'text-tealbrand' if training_status.status in ('success', 'running') else 'text-slate-500' }}">{{ training_status.status }}</p>
+      {% if training_status.status == 'running' %}<div class="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100"><div class="h-full w-2/5 animate-pulse rounded-full bg-tealbrand"></div></div>{% endif %}
+    </div>
+    <div class="bg-white p-4">
+      <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Tahap 3 · Publikasi hasil</p>
+      <p class="mt-1 text-sm font-bold {{ 'text-tealbrand' if training_status.status == 'success' else 'text-slate-500' }}">{{ 'Model dan evaluasi siap' if training_status.status == 'success' else 'Menunggu pelatihan selesai' }}</p>
+    </div>
+  </div>
+  <div class="grid gap-2 border-t border-teal-100 bg-teal-50/40 p-4 text-xs sm:grid-cols-4">
+    <div class="rounded-lg bg-white/80 p-2.5"><span class="font-bold text-slate-500">Status:</span> <span data-training-badge class="font-bold text-tealbrand">{{ training_status.status }}</span></div>
+    <div class="rounded-lg bg-white/80 p-2.5"><span class="font-bold text-slate-500">Mulai:</span> {{ training_status.started }}</div>
+    <div class="rounded-lg bg-white/80 p-2.5"><span class="font-bold text-slate-500">Selesai:</span> {{ training_status.finished }}</div>
+    <div class="rounded-lg bg-white/80 p-2.5"><span class="font-bold text-slate-500">Durasi:</span> {{ training_status.durasi }}</div>
+  </div>
+  {% if training_status.error %}
+    <p class="mx-4 mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{{ training_status.error }}</p>
+  {% endif %}
+</section>
+
+<div class="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+  <div class="space-y-6">
+    <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 class="font-display text-lg font-bold text-slate-900">Prasyarat Pelatihan</h2>
+          <p class="mt-1 text-sm text-slate-500">Ringkasan dataset yang dipakai saat tombol latih ditekan.</p>
+        </div>
+        <span class="rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">{{ 'Siap' if bisa_latih else 'Belum siap' }}</span>
+      </div>
+      <dl class="mt-5 grid gap-3 text-sm sm:grid-cols-2">
+        <div class="rounded-xl bg-slate-50 p-3">
+          <dt class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Hari operasional</dt>
+          <dd class="mt-1 font-display text-xl font-extrabold text-slate-900">{{ status.hari_operasional|default(0) }}</dd>
+        </div>
+        <div class="rounded-xl bg-slate-50 p-3">
+          <dt class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Kesiapan model</dt>
+          <dd class="mt-1 font-bold text-slate-900">{{ model_freshness.label }}</dd>
+        </div>
+        <div class="rounded-xl bg-slate-50 p-3 sm:col-span-2">
+          <dt class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Data aktif:</dt>
+          <dd class="mt-1 font-semibold text-slate-800">{{ status.tanggal_mulai|tanggal_indo if status else '-' }} — {{ status.tanggal_akhir|tanggal_indo if status else '-' }}</dd>
+        </div>
+      </dl>
+      {% if not bisa_latih %}
+        <p class="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">Minimal 20 hari operasional diperlukan. Unggah data penjualan terlebih dahulu pada view Unggah Berkas.</p>
+      {% endif %}
+    </section>
+
+    <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
+      <h2 class="font-display text-base font-bold text-slate-900">Yang Diperbarui</h2>
+      <div class="mt-4 grid gap-3 sm:grid-cols-2">
+        <div class="rounded-xl border border-slate-200 p-4">
+          <p class="flex items-center gap-2 text-sm font-bold text-slate-800"><i data-lucide="box" class="h-4 w-4 text-tealbrand"></i> Model adonan dasar</p>
+          <p class="mt-2 text-xs leading-relaxed text-slate-500">Dilatih ulang dari porsi dan butir pada dataset aktif.</p>
+        </div>
+        <div class="rounded-xl border border-slate-200 p-4">
+          <p class="flex items-center gap-2 text-sm font-bold text-slate-800"><i data-lucide="layers-3" class="h-4 w-4 text-tealbrand"></i> Model varian–ukuran</p>
+          <p class="mt-2 text-xs leading-relaxed text-slate-500">Dilatih ulang untuk alokasi dapur sesuai level layanan.</p>
+        </div>
+        <div class="rounded-xl border border-slate-200 p-4">
+          <p class="flex items-center gap-2 text-sm font-bold text-slate-800"><i data-lucide="utensils" class="h-4 w-4 text-tealbrand"></i> Model menu–ukuran</p>
+          <p class="mt-2 text-xs leading-relaxed text-slate-500">Dilatih ulang untuk rekomendasi porsi per kombinasi.</p>
+        </div>
+        <div class="rounded-xl border border-slate-200 p-4">
+          <p class="flex items-center gap-2 text-sm font-bold text-slate-800"><i data-lucide="chart-no-axes-combined" class="h-4 w-4 text-tealbrand"></i> Kuantil &amp; evaluasi</p>
+          <p class="mt-2 text-xs leading-relaxed text-slate-500">Penyangga kuantil dan metrik evaluasi ikut diperbarui.</p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="space-y-6">
+    <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
+      <h2 class="font-display text-base font-bold text-slate-900">Alur Singkat</h2>
+      <ol class="mt-4 space-y-3 text-sm text-slate-600">
+        <li class="flex gap-3"><span class="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-tealbrand/10 text-[11px] font-bold text-tealbrand">1</span> Unggah berkas Excel pada view <strong>Unggah Berkas</strong>.</li>
+        <li class="flex gap-3"><span class="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-tealbrand/10 text-[11px] font-bold text-tealbrand">2</span> Latih model pada halaman ini, lalu pantau statusnya.</li>
+        <li class="flex gap-3"><span class="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-tealbrand/10 text-[11px] font-bold text-tealbrand">3</span> Buka <strong>Prediksi AI</strong> atau <strong>Evaluasi Model</strong> setelah pelatihan selesai.</li>
+      </ol>
+    </section>
+
+    <section class="rounded-2xl border border-teal-200 bg-teal-50/60 p-5 shadow-card sm:p-6">
+      <h2 class="font-display text-base font-bold text-slate-900">Status Dataset Aktif</h2>
+      <p class="mt-3 text-xs leading-relaxed text-slate-600">Data aktif: {{ status.hari_operasional|default(0) }} hari operasional · {{ status.jumlah_kombinasi|default(0) }} kombinasi produk · {{ status.total_butir|default(0)|angka }} butir.</p>
+      <a href="{{ url_for('upload') }}" class="mt-4 inline-flex items-center gap-2 text-xs font-bold text-tealbrand hover:underline">Kelola berkas <i data-lucide="arrow-right" class="h-3.5 w-3.5"></i></a>
+    </section>
+  </div>
+</div>
+{% endblock %}

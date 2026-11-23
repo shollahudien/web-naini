@@ -1,0 +1,368 @@
+{
+  "generated_at": "2026-11-23T15:46:21",
+  "sumber_data": "/home/mgsa/Publik/dimsum_serasa_app/data/active_dataset.parquet",
+  "jumlah_hari_operasional": 208,
+  "pengembangan": {
+    "hari": 178,
+    "Metode": "Walk-Forward Validation 5 fold, 21 hari uji per fold",
+    "train_per_fold": [
+      73,
+      94,
+      115,
+      136,
+      157
+    ]
+  },
+  "hold_out": {
+    "hari": 30
+  },
+  "level": {
+    "menu_ukuran": {
+      "walk_forward": {
+        "MAE": 3.6003,
+        "RMSE": 5.0593,
+        "R2": 0.294,
+        "WAPE": 0.929,
+        "MASE": 0.8045,
+        "MAPE_persen": 48.0244,
+        "Bias": 0.3632
+      },
+      "hold_out": {
+        "MAE": 3.4637,
+        "RMSE": 5.2666,
+        "R2": 0.3135,
+        "WAPE": 0.8976,
+        "MASE": 0.8012,
+        "MAPE_persen": 49.6734,
+        "Bias": 0.1483
+      },
+      "hyperparameter_terbaik": {
+        "params": {
+          "criterion": "poisson",
+          "max_depth": 6,
+          "min_samples_leaf": 15
+        },
+        "n_estimators": 200,
+        "rmse_walk_forward": 5.059
+      }
+    },
+    "varian": {
+      "walk_forward": {
+        "MAE": 6.1083,
+        "RMSE": 8.2013,
+        "R2": 0.5622,
+        "WAPE": 0.5563,
+        "MASE": 0.7635,
+        "MAPE_persen": 55.9596,
+        "Bias": 0.8628
+      },
+      "hold_out": {
+        "MAE": 5.6165,
+        "RMSE": 7.9429,
+        "R2": 0.624,
+        "WAPE": 0.5137,
+        "MASE": 0.7185,
+        "MAPE_persen": 51.4016,
+        "Bias": 0.1768
+      },
+      "hyperparameter_terbaik": {
+        "params": {
+          "criterion": "poisson",
+          "max_features": 0.6,
+          "max_depth": 3,
+          "min_samples_leaf": 8
+        },
+        "n_estimators": 300,
+        "rmse_walk_forward": 8.1949
+      }
+    },
+    "adonan": {
+      "walk_forward": {
+        "MAE": 12.7259,
+        "RMSE": 15.4448,
+        "R2": -0.1588,
+        "WAPE": 0.1932,
+        "MASE": 0.7412,
+        "MAPE_persen": 21.8335,
+        "Bias": 4.4936
+      },
+      "hold_out": {
+        "MAE": 10.8414,
+        "RMSE": 13.7138,
+        "R2": 0.05,
+        "WAPE": 0.1653,
+        "MASE": 0.647,
+        "MAPE_persen": 18.0975,
+        "Bias": 0.8059
+      },
+      "hyperparameter_terbaik": {
+        "params": {
+          "criterion": "poisson",
+          "max_features": 0.6,
+          "max_depth": 3,
+          "min_samples_leaf": 3
+        },
+        "n_estimators": 300,
+        "rmse_walk_forward": 15.3193
+      }
+    }
+  },
+  "pembanding": {
+    "rata_rata_historis": {
+      "MAE": 12.0537,
+      "RMSE": 14.6997,
+      "R2": -0.0915,
+      "WAPE": 0.1837,
+      "MASE": 0.7193,
+      "MAPE_persen": 20.8197,
+      "Bias": 4.2189
+    },
+    "rata_rata_7_hari": {
+      "MAE": 12.3143,
+      "RMSE": 15.5932,
+      "R2": -0.2282,
+      "WAPE": 0.1877,
+      "MASE": 0.7349,
+      "MAPE_persen": 20.0646,
+      "Bias": 0.0286
+    },
+    "lag_1": {
+      "MAE": 16.1333,
+      "RMSE": 20.3765,
+      "R2": -1.0973,
+      "WAPE": 0.2459,
+      "MASE": 0.9628,
+      "MAPE_persen": 26.7776,
+      "Bias": 0.0
+    },
+    "rata_rata_4_hari_sama": {
+      "MAE": 13.1167,
+      "RMSE": 15.9518,
+      "R2": -0.2853,
+      "WAPE": 0.1999,
+      "MASE": 0.7828,
+      "MAPE_persen": 20.75,
+      "Bias": -1.05
+    },
+    "tsb": {
+      "MAE": 18.3246,
+      "RMSE": 22.448,
+      "R2": -1.5454,
+      "WAPE": 0.2793,
+      "MASE": 1.0935,
+      "MAPE_persen": 29.5138,
+      "Bias": -4.6035
+    }
+  },
+  "fitur_aktif": {
+    "menu_ukuran": [
+      "varian_code",
+      "ukuran_code",
+      "pcs_per_porsi",
+      "day_of_week",
+      "is_weekend",
+      "day_of_month",
+      "gap_hari_tutup",
+      "is_after_closed",
+      "is_holiday",
+      "is_pre_holiday",
+      "is_post_holiday",
+      "habis_kemarin",
+      "lag_1",
+      "lag_2",
+      "lag_3",
+      "lag_7",
+      "lag_14",
+      "roll_mean_3",
+      "roll_mean_7",
+      "roll_mean_14",
+      "roll_mean_28",
+      "roll_std_7",
+      "roll_max_7",
+      "dow_mean_4",
+      "prev_is_zero",
+      "zero_count_7",
+      "hit_rate_7",
+      "hit_rate_14",
+      "nonzero_mean_14",
+      "zero_streak"
+    ],
+    "varian": [
+      "varian_code",
+      "day_of_week",
+      "is_weekend",
+      "day_of_month",
+      "gap_hari_tutup",
+      "is_after_closed",
+      "is_holiday",
+      "is_pre_holiday",
+      "is_post_holiday",
+      "habis_kemarin",
+      "lag_1",
+      "lag_2",
+      "lag_3",
+      "lag_7",
+      "lag_14",
+      "roll_mean_3",
+      "roll_mean_7",
+      "roll_mean_14",
+      "roll_mean_28",
+      "roll_std_7",
+      "roll_max_7",
+      "dow_mean_4",
+      "prev_is_zero",
+      "zero_count_7",
+      "hit_rate_7",
+      "hit_rate_14",
+      "nonzero_mean_14",
+      "zero_streak"
+    ],
+    "adonan": [
+      "day_of_week",
+      "is_weekend",
+      "day_of_month",
+      "gap_hari_tutup",
+      "is_after_closed",
+      "is_holiday",
+      "is_pre_holiday",
+      "is_post_holiday",
+      "habis_kemarin",
+      "lag_1",
+      "lag_2",
+      "lag_3",
+      "lag_7",
+      "lag_14",
+      "roll_mean_3",
+      "roll_mean_7",
+      "roll_mean_14",
+      "roll_mean_28",
+      "roll_std_7",
+      "roll_max_7",
+      "dow_mean_4"
+    ]
+  },
+  "kuantil_residual": {
+    "0.5": -5.5408,
+    "0.6": -1.2078,
+    "0.7": 3.6975,
+    "0.8": 7.0446,
+    "0.9": 13.0688,
+    "0.95": 20.3452
+  },
+  "diebold_mariano": {
+    "taraf_signifikansi": 0.05,
+    "pembanding_terbaik": "rata_rata_historis",
+    "keterangan": "Uji Diebold-Mariano satu langkah, selisih kuadrat error (HAC lag 0).",
+    "hasil": {
+      "rata_rata_historis": {
+        "statistik": -1.1435,
+        "p_value": 0.2528,
+        "keterangan_signifikansi": "Setara (p >= 0,05)",
+        "interpretasi": "Model RF lebih baik"
+      },
+      "rata_rata_7_hari": {
+        "statistik": -2.3542,
+        "p_value": 0.0186,
+        "keterangan_signifikansi": "Berbeda signifikan (p < 0,05)",
+        "interpretasi": "Model RF lebih baik"
+      },
+      "lag_1": {
+        "statistik": -2.4212,
+        "p_value": 0.0155,
+        "keterangan_signifikansi": "Berbeda signifikan (p < 0,05)",
+        "interpretasi": "Model RF lebih baik"
+      },
+      "rata_rata_4_hari_sama": {
+        "statistik": -1.412,
+        "p_value": 0.1579,
+        "keterangan_signifikansi": "Setara (p >= 0,05)",
+        "interpretasi": "Model RF lebih baik"
+      },
+      "tsb": {
+        "statistik": -2.7739,
+        "p_value": 0.0055,
+        "keterangan_signifikansi": "Berbeda signifikan (p < 0,05)",
+        "interpretasi": "Model RF lebih baik"
+      }
+    }
+  },
+  "simulasi_level_layanan": {
+    "0.5": {
+      "level": "50%",
+      "proporsi_hari_tercukupi": 0.5,
+      "rata_rata_sisa_butir": 6.07,
+      "rata_rata_kekurangan_butir": 4.73
+    },
+    "0.6": {
+      "level": "60%",
+      "proporsi_hari_tercukupi": 0.5,
+      "rata_rata_sisa_butir": 6.07,
+      "rata_rata_kekurangan_butir": 4.73
+    },
+    "0.7": {
+      "level": "70%",
+      "proporsi_hari_tercukupi": 0.7,
+      "rata_rata_sisa_butir": 8.27,
+      "rata_rata_kekurangan_butir": 3.33
+    },
+    "0.8": {
+      "level": "80%",
+      "proporsi_hari_tercukupi": 0.7667,
+      "rata_rata_sisa_butir": 10.8,
+      "rata_rata_kekurangan_butir": 2.4
+    },
+    "0.9": {
+      "level": "90%",
+      "proporsi_hari_tercukupi": 0.8333,
+      "rata_rata_sisa_butir": 15.57,
+      "rata_rata_kekurangan_butir": 1.1
+    },
+    "0.95": {
+      "level": "95%",
+      "proporsi_hari_tercukupi": 0.9667,
+      "rata_rata_sisa_butir": 21.9,
+      "rata_rata_kekurangan_butir": 0.2
+    }
+  },
+  "model_insight_adonan": {
+    "sumber": "rf_adonan.joblib",
+    "jumlah_fitur": 21,
+    "top": [
+      {
+        "fitur": "roll_std_7",
+        "label": "Naik-turunnya penjualan 7 hari terakhir",
+        "penting": 0.1831
+      },
+      {
+        "fitur": "roll_mean_28",
+        "label": "Rata-rata penjualan 28 hari terakhir",
+        "penting": 0.1387
+      },
+      {
+        "fitur": "roll_mean_7",
+        "label": "Rata-rata penjualan 7 hari terakhir",
+        "penting": 0.0864
+      },
+      {
+        "fitur": "day_of_month",
+        "label": "Tanggal dalam bulan",
+        "penting": 0.0864
+      },
+      {
+        "fitur": "roll_max_7",
+        "label": "Penjualan tertinggi 7 hari terakhir",
+        "penting": 0.081
+      }
+    ]
+  },
+  "catatan_metrik": {
+    "WAPE": "Σ|error| / Σaktual",
+    "MASE": "MAE dibagi MAE naif lag-1 pada data latih; walk-forward memakai skala per fold",
+    "MAPE_persen": "Rata-rata |error|/aktual hanya untuk aktual > 0, dalam persen",
+    "Bias": "Rata-rata (prediksi - aktual), satuan butir",
+    "pembagian": "30 hari operasional terakhir sebagai hold-out; hanya dipakai sekali pada evaluasi akhir.",
+    "kuantil": "Penyangga dihitung dari residual out-of-sample walk-forward pada data pengembangan, bukan hold-out.",
+    "diebold_mariano": "p < 0,05 berarti kinerja RF dan pembanding berbeda signifikan.",
+    "simulasi": "Hold-out tingkat adonan; rekomendasi = ceil(prediksi + kuantil residual)"
+  }
+}

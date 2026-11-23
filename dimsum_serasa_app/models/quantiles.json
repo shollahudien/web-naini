@@ -1,0 +1,13 @@
+{
+  "0.5": -5.5408,
+  "0.6": -1.2078,
+  "0.7": 3.6975,
+  "0.8": 7.0446,
+  "0.9": 13.0688,
+  "0.95": 20.3452,
+  "_meta": {
+    "sumber": "Residual out-of-sample (aktual - prediksi) dari 5 fold walk-forward",
+    "level": "adonan",
+    "jumlah_residual": 105
+  }
+}

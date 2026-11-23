@@ -1,0 +1,233 @@
+{% extends "base.html" %}
+{% block title %}Ringkasan & Strategi Varian{% endblock %}
+{% block content %}
+{% set data_records = records|default([], true) %}
+<div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+  <div>
+    <p class="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-gold">
+      <i data-lucide="chart-no-axes-combined" class="h-3.5 w-3.5"></i> Variant Intelligence
+    </p>
+    <h1 class="font-display text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl">Ringkasan Penjualan per Varian</h1>
+    <p class="mt-1 text-sm text-slate-500">Akumulasi seluruh hari operasional pada dataset aktif.</p>
+  </div>
+  <span class="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 shadow-sm">{{ data_records|length }} varian tercatat</span>
+</div>
+
+<section class="mb-6 rounded-2xl border border-deepteal/20 bg-deepteal p-5 text-white shadow-soft sm:p-6">
+  <div class="flex flex-wrap items-start justify-between gap-4">
+    <div>
+      <p class="text-[11px] font-bold uppercase tracking-[0.2em] text-gold">Ringkasan Eksekutif</p>
+      <h2 class="mt-1 font-display text-lg font-bold">Arah produksi dari data historis</h2>
+    </div>
+    <span class="rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-bold text-white/80">Diperbarui dari dataset aktif</span>
+  </div>
+  <div class="mt-4 grid gap-3 sm:grid-cols-3">
+    <div class="rounded-xl border border-white/10 bg-white/5 p-4">
+      <p class="text-[11px] font-semibold uppercase tracking-wider text-white/60">Varian Terlaris</p>
+      <p class="mt-1 font-display text-base font-bold text-gold">{{ best_variant.Varian if best_variant else '-' }}</p>
+      <p class="mt-1 text-xs text-white/70">{% if best_variant %}{{ best_variant.persentase|persen }}% dari total butir{% else %}Belum ada data{% endif %}</p>
+    </div>
+    <div class="rounded-xl border border-white/10 bg-white/5 p-4">
+      <p class="text-[11px] font-semibold uppercase tracking-wider text-white/60">Varian Kurang Laris</p>
+      <p class="mt-1 font-display text-base font-bold text-white">{{ worst_variant.Varian if worst_variant else '-' }}</p>
+      <p class="mt-1 text-xs text-white/70">{% if worst_variant %}{{ worst_variant.persentase|persen }}% dari total butir{% else %}Belum ada data{% endif %}</p>
+    </div>
+    <div class="rounded-xl border border-white/10 bg-white/5 p-4">
+      <p class="text-[11px] font-semibold uppercase tracking-wider text-white/60">Total Historis</p>
+      <p class="mt-1 font-display text-base font-bold text-white">{{ total_porsi|angka }} porsi</p>
+      <p class="mt-1 text-xs text-white/70">{{ total_butir|angka }} butir dari {{ data_records|length }} varian</p>
+    </div>
+  </div>
+</section>
+
+<div class="grid gap-4 md:grid-cols-3">
+  <div class="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 shadow-card">
+    <div class="flex items-center justify-between gap-3">
+      <p class="text-xs font-bold uppercase tracking-wider text-emerald-800">Varian Terlaris</p>
+      <span class="grid h-9 w-9 place-items-center rounded-xl bg-emerald-100 text-emerald-700"><i data-lucide="trophy" class="h-4 w-4"></i></span>
+    </div>
+    <p class="mt-3 font-display text-xl font-extrabold text-slate-950">{{ best_variant.Varian if best_variant else '-' }}</p>
+    <p class="mt-1 text-xs leading-relaxed text-emerald-900/70">{% if best_variant %}{{ best_variant.total_porsi|angka }} porsi · {{ best_variant.total_butir|angka }} butir · {{ best_variant.persentase|persen }}% kontribusi{% else %}Belum ada data{% endif %}</p>
+  </div>
+  <div class="rounded-2xl border border-amber-200 bg-amber-50/70 p-5 shadow-card">
+    <div class="flex items-center justify-between gap-3">
+      <p class="text-xs font-bold uppercase tracking-wider text-amber-800">Varian Kurang Laris</p>
+      <span class="grid h-9 w-9 place-items-center rounded-xl bg-amber-100 text-amber-700"><i data-lucide="trending-down" class="h-4 w-4"></i></span>
+    </div>
+    <p class="mt-3 font-display text-xl font-extrabold text-slate-950">{{ worst_variant.Varian if worst_variant else '-' }}</p>
+    <p class="mt-1 text-xs leading-relaxed text-amber-900/70">{% if worst_variant %}{{ worst_variant.total_porsi|angka }} porsi · {{ worst_variant.total_butir|angka }} butir · {{ worst_variant.persentase|persen }}% kontribusi{% else %}Belum ada data{% endif %}</p>
+  </div>
+  <div class="rounded-2xl border border-teal-200 bg-teal-50/60 p-5 shadow-card">
+    <div class="flex items-center justify-between gap-3">
+      <p class="text-xs font-bold uppercase tracking-wider text-tealbrand">Total Historis Porsi &amp; Butir</p>
+      <span class="grid h-9 w-9 place-items-center rounded-xl bg-tealbrand/10 text-tealbrand"><i data-lucide="boxes" class="h-4 w-4"></i></span>
+    </div>
+    <p class="mt-3 font-display text-xl font-extrabold text-slate-950">{{ total_porsi|angka }} <span class="text-sm font-bold text-slate-500">porsi</span></p>
+    <p class="mt-1 font-display text-xl font-extrabold text-slate-950">{{ total_butir|angka }} <span class="text-sm font-bold text-slate-500">butir</span></p>
+  </div>
+</div>
+
+{% if data_records %}
+  <section class="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
+    <div class="flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <h2 class="font-display text-lg font-bold text-slate-900">Rekomendasi Strategi per Varian</h2>
+        <p class="mt-1 text-sm text-slate-500">Dikelompokkan otomatis dari total butir, frekuensi hari terjual 14 hari terakhir, dan rentetan hari tanpa penjualan.</p>
+      </div>
+      <div class="flex flex-wrap gap-2 text-[11px] font-bold">
+        <span class="rounded-lg bg-emerald-50 px-2.5 py-1.5 text-emerald-700">Prioritas Produksi</span>
+        <span class="rounded-lg bg-sky-50 px-2.5 py-1.5 text-sky-700">Produksi Terukur</span>
+        <span class="rounded-lg bg-amber-50 px-2.5 py-1.5 text-amber-700">Produksi Terbatas / Sesuai Pesanan</span>
+      </div>
+    </div>
+    <div class="mt-5 overflow-x-auto scroll-thin">
+      <table class="w-full min-w-[760px] text-sm">
+        <thead class="bg-slate-50 text-left text-[11px] font-bold uppercase tracking-wider text-slate-500">
+          <tr><th scope="col" class="px-3 py-2.5">Varian</th><th scope="col" class="px-3 py-2.5">Strategi AI</th><th scope="col" class="px-3 py-2.5 text-right">Kontribusi</th><th scope="col" class="px-3 py-2.5 text-right">Hit 14 Hari</th><th scope="col" class="px-3 py-2.5 text-right">Rentetan Nol</th><th scope="col" class="px-3 py-2.5">Alasan</th></tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100">
+          {% for item in data_records %}
+            {% set info = strategi.get(item.Varian, {}) %}
+            <tr class="hover:bg-slate-50/70">
+              <td class="px-3 py-2.5 font-bold text-slate-900">{{ item.Varian }}</td>
+              <td class="px-3 py-2.5"><span class="rounded-lg px-2.5 py-1 text-[11px] font-bold {{ 'bg-emerald-50 text-emerald-700' if info.tone == 'success' else 'bg-sky-50 text-sky-700' if info.tone == 'primary' else 'bg-amber-50 text-amber-700' }}">{{ info.label|default('-', true) }}</span></td>
+              <td class="px-3 py-2.5 text-right tabular-nums">{{ info.persentase|persen }}%</td>
+              <td class="px-3 py-2.5 text-right tabular-nums">{{ (info.hit_rate_14|default(0) * 100)|persen }}%</td>
+              <td class="px-3 py-2.5 text-right tabular-nums">{{ info.zero_streak|desimal if info.zero_streak is defined and info.zero_streak >= 0 else '-' }}</td>
+              <td class="px-3 py-2.5 text-xs text-slate-500">{{ info.alasan|default('-', true) }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+    <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 class="font-display text-lg font-bold text-slate-900">Perbandingan Performa Varian</h2>
+          <p class="mt-1 text-xs text-slate-500">Batang lebih panjang berarti volume lebih besar.</p>
+        </div>
+        <div class="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+          <button type="button" id="satuanButir" data-satuan="total_butir" class="rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-tealbrand shadow-sm">Butir</button>
+          <button type="button" id="satuanPorsi" data-satuan="total_porsi" class="rounded-lg px-3 py-1.5 text-xs font-bold text-slate-500">Porsi</button>
+        </div>
+      </div>
+      <div class="mt-4 h-72"><canvas id="varianChart" aria-label="Grafik perbandingan varian"></canvas></div>
+    </section>
+
+    <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
+      <h2 class="font-display text-lg font-bold text-slate-900">Kontribusi Penjualan</h2>
+      <p class="mt-1 text-xs text-slate-500">Persentase dihitung dari total butir seluruh varian.</p>
+      <div class="mt-5 space-y-4">
+        {% for item in data_records %}
+          <div>
+            <div class="mb-1.5 flex items-center justify-between gap-3 text-xs">
+              <span class="font-semibold text-slate-700">
+                {{ item.Varian }}
+                {% if best_variant and item.Varian == best_variant.Varian %}<span class="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">terlaris</span>{% endif %}
+                {% if worst_variant and item.Varian == worst_variant.Varian %}<span class="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700">kurang laris</span>{% endif %}
+              </span>
+              <span class="font-bold tabular-nums text-slate-800">{{ item.total_butir|angka }} butir ({{ item.persentase|persen }}%)</span>
+            </div>
+            <div class="h-2.5 overflow-hidden rounded-full bg-slate-100">
+              <div class="h-full rounded-full bg-gradient-to-r from-tealbrand to-emerald-400" style="width: {{ (item.total_butir / max_butir * 100)|persen if max_butir > 0 else 0 }}%"></div>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    </section>
+  </div>
+
+  <section class="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
+    <h2 class="font-display text-lg font-bold text-slate-900">Tabel Rekap Varian</h2>
+    <div class="mt-4 overflow-x-auto scroll-thin">
+      <table class="w-full min-w-[700px] text-sm">
+        <thead class="bg-slate-50 text-left text-[11px] font-bold uppercase tracking-wider text-slate-500"><tr><th scope="col" class="px-3 py-2.5">Varian</th><th scope="col" class="px-3 py-2.5 text-right">Porsi</th><th scope="col" class="px-3 py-2.5 text-right">Butir</th><th scope="col" class="px-3 py-2.5 text-right">Kontribusi</th><th scope="col" class="px-3 py-2.5">Strategi AI</th><th scope="col" class="px-3 py-2.5">Catatan</th></tr></thead>
+        <tbody class="divide-y divide-slate-100">
+          {% for item in data_records %}
+            {% set info = strategi.get(item.Varian, {}) %}
+            <tr class="{{ 'bg-emerald-50/50' if best_variant and item.Varian == best_variant.Varian else '' }}">
+              <td class="px-3 py-2.5 font-bold text-slate-900">{{ item.Varian }}</td>
+              <td class="px-3 py-2.5 text-right tabular-nums">{{ item.total_porsi|angka }}</td>
+              <td class="px-3 py-2.5 text-right tabular-nums">{{ item.total_butir|angka }}</td>
+              <td class="px-3 py-2.5 text-right tabular-nums">{{ item.persentase|persen }}%</td>
+              <td class="px-3 py-2.5 text-xs font-semibold text-slate-700">{{ info.label|default('-', true) }}</td>
+              <td class="px-3 py-2.5 text-xs text-slate-500">{% if best_variant and item.Varian == best_variant.Varian %}Terlaris{% elif worst_variant and item.Varian == worst_variant.Varian %}Kurang laris{% else %}-{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot class="border-t-2 border-slate-200 bg-slate-50 font-bold text-slate-900">
+          <tr><td class="px-3 py-2.5">Total</td><td class="px-3 py-2.5 text-right tabular-nums">{{ total_porsi|angka }}</td><td class="px-3 py-2.5 text-right tabular-nums">{{ total_butir|angka }}</td><td class="px-3 py-2.5 text-right tabular-nums">100,0%</td><td colspan="2"></td></tr>
+        </tfoot>
+      </table>
+    </div>
+  </section>
+{% else %}
+  <section class="mt-6 rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center shadow-card">
+    <p class="font-display text-lg font-bold text-slate-900">Belum ada varian untuk diringkas</p>
+    <p class="mt-1 text-sm text-slate-500">Unggah data penjualan terlebih dahulu.</p>
+  </section>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+  (function () {
+    var data = {{ records|default([], true)|tojson }};
+    var canvas = document.getElementById('varianChart');
+    if (!window.Chart || !canvas || !data.length) return;
+    var best = {{ (best_variant.Varian if best_variant else '')|tojson }};
+    var worst = {{ (worst_variant.Varian if worst_variant else '')|tojson }};
+    var chart = new Chart(canvas, {
+      type: 'bar',
+      data: {
+        labels: data.map(function (item) { return item.Varian; }),
+        datasets: [{
+          label: 'Total butir',
+          data: data.map(function (item) { return item.total_butir; }),
+          backgroundColor: data.map(function (item) {
+            if (item.Varian === best) return '#059669';
+            if (item.Varian === worst) return '#D97706';
+            return '#134E4A';
+          }),
+          borderRadius: 8,
+          borderSkipped: false
+        }]
+      },
+      options: {
+        indexAxis: 'y',
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: { callbacks: { label: function (ctx) {
+            var satuan = chart.data.datasets[0].label === 'Total porsi' ? 'porsi' : 'butir';
+            return Number(ctx.parsed.x).toLocaleString('id-ID') + ' ' + satuan;
+          } } }
+        },
+        scales: {
+          x: { beginAtZero: true, ticks: { callback: function (value) { return Number(value).toLocaleString('id-ID'); } } },
+          y: { ticks: { color: '#475569', font: { size: 11 } } }
+        }
+      }
+    });
+    document.querySelectorAll('[data-satuan]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        var key = button.getAttribute('data-satuan');
+        chart.data.datasets[0].label = key === 'total_porsi' ? 'Total porsi' : 'Total butir';
+        chart.data.datasets[0].data = data.map(function (item) { return item[key]; });
+        chart.update();
+        document.querySelectorAll('[data-satuan]').forEach(function (item) {
+          var active = item === button;
+          item.classList.toggle('bg-white', active);
+          item.classList.toggle('text-tealbrand', active);
+          item.classList.toggle('shadow-sm', active);
+          item.classList.toggle('text-slate-500', !active);
+        });
+      });
+    });
+  })();
+</script>
+{% endblock %}
