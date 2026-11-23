@@ -1,302 +1,150 @@
 {% extends "base.html" %}
-{% block title %}Evaluasi Model & Fitur{% endblock %}
+{% block title %}Evaluasi Model{% endblock %}
 {% block content %}
-{% set metrik_names = ['MAE', 'RMSE', 'R2', 'WAPE', 'MASE', 'MAPE_persen', 'Bias'] %}
+{% set metrik_names = ['MAE','RMSE','R2','WAPE','MASE','MAPE_persen','Bias'] %}
 {% set metrik_info = {
-  'MAE': 'Rata-rata selisih absolut, satuan butir.',
-  'RMSE': 'Selisih kuadrat; kesalahan besar lebih berbobot.',
-  'R2': 'Variasi yang bisa dijelaskan model; makin dekat 1 makin baik.',
-  'WAPE': 'Total kesalahan dibanding total penjualan; makin kecil makin baik.',
-  'MASE': 'Dibanding metode naif lag-1 pada data latih; di bawah 1 lebih baik.',
-  'MAPE_persen': 'Kesalahan persen hanya pada hari dengan penjualan di atas nol.',
-  'Bias': 'Positif berarti prediksi cenderung terlalu tinggi.'
+  'MAE':'Rata-rata meleset (butir).', 'RMSE':'Kesalahan besar lebih berbobot.', 'R2':'Mendekati 1 makin baik.',
+  'WAPE':'% total meleset vs total penjualan.', 'MASE':'< 1 lebih baik dari lag-1.', 'MAPE_persen':'Kesalahan % (hari penjualan > 0).', 'Bias':'Positif = cenderung tinggi.'
 } %}
-{% set pembanding_info = {
-  'rata_rata_historis': 'Rata-rata seluruh hari operasional sebelumnya.',
-  'rata_rata_7_hari': 'Rata-rata 7 hari operasional terakhir.',
-  'lag_1': 'Menyamakan dengan penjualan hari sebelumnya.',
-  'rata_rata_4_hari_sama': 'Rata-rata 4 hari terakhir pada hari yang sama.',
-  'tsb': 'TSB: probabilitas permintaan dikali ukuran permintaan.'
-} %}
-{% set level_order = ['adonan', 'varian', 'menu_ukuran'] %}
-{% set level_judul = {'adonan': 'Adonan', 'varian': 'Varian', 'menu_ukuran': 'Menu–Ukuran'} %}
+{% set level_order = ['adonan','varian','menu_ukuran'] %}
+{% set level_judul = {'adonan':'Adonan','varian':'Varian','menu_ukuran':'Menu–Ukuran'} %}
 
-<div class="mb-6">
-  <p class="mb-2 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-gold">
-    <i data-lucide="gauge" class="h-3.5 w-3.5"></i> Model Assurance
-  </p>
-  <h1 class="font-display text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl">Evaluasi Model &amp; Fitur</h1>
-  <p class="mt-1 text-sm text-slate-500">Semua angka dihitung dari data latih, validasi walk-forward, dan hold-out yang sebenarnya.</p>
-  <p class="mt-1 text-xs font-semibold text-tealbrand">RM2: Walk-Forward Validation 5 fold (uji 21 hari/fold, 178 hari pengembangan) + Hold-out 30 hari terakhir, 7 metrik, 5 pembanding, uji Diebold–Mariano (&alpha;=5%).</p>
-</div>
-
-<section data-training-card data-training-status="{{ training_status.status }}" class="no-print mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-teal-200 bg-teal-50/70 p-4 shadow-card">
+<div class="mb-5 flex flex-wrap items-center justify-between gap-3">
   <div>
-    <p class="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-tealbrand">
-      <i data-lucide="refresh-cw" class="h-3.5 w-3.5"></i> Model AI · <span data-training-badge>{{ training_status.status }}</span>
-    </p>
-    <p data-training-detail class="mt-1 text-sm text-slate-600">{{ training_status.detail }}</p>
-    <p class="mt-2 inline-flex items-center gap-2 rounded-lg bg-white/80 px-3 py-1.5 text-xs font-bold {{ 'text-emerald-700' if model_freshness.segar else 'text-amber-700' }}">
-      <span class="h-1.5 w-1.5 rounded-full {{ 'bg-emerald-500' if model_freshness.segar else 'bg-amber-500' }}"></span>
-      Kesegaran model: {{ model_freshness.label }}
-    </p>
-    <p class="mt-2 text-xs font-semibold text-slate-600">Pelatihan terakhir: {{ metrics.generated_at|default('-', true) if metrics else '-' }}</p>
+    <h1 class="font-display text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl">Evaluasi Model</h1>
+    <p class="mt-1 text-sm text-slate-500">Walk-Forward 5 fold + Hold-out 30 hari · 7 metrik · 5 pembanding · Diebold–Mariano α=5%.</p>
   </div>
   <form method="post" action="{{ url_for('retrain') }}">
-    <button type="submit" data-training-button class="inline-flex items-center gap-2 rounded-xl border border-teal-300 bg-white px-4 py-2.5 text-sm font-bold text-tealbrand transition hover:bg-teal-100 disabled:cursor-not-allowed disabled:opacity-60" {% if training_status.status == 'running' %}disabled{% endif %}>
-      <i data-lucide="play" class="h-4 w-4"></i> Latih Ulang Model dari Data Aktif
+    <button type="submit" data-training-button class="inline-flex items-center gap-2 rounded-xl bg-tealbrand px-4 py-2.5 text-sm font-bold text-white hover:bg-deepteal disabled:opacity-60" {% if training_status.status == 'running' %}disabled{% endif %}>
+      <i data-lucide="refresh-cw" class="h-4 w-4"></i> Latih Ulang
     </button>
   </form>
-  {% if training_status.error %}
-    <p class="w-full rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{{ training_status.error }}</p>
-  {% endif %}
-</section>
+</div>
 
 {% if metrics %}
   {% set catatan = metrics.catatan_metrik|default({}, true) %}
-  <section class="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-    <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      <div class="rounded-xl bg-slate-50 p-3"><p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Dibuat</p><p class="mt-1 text-sm font-bold text-slate-900">{{ metrics.generated_at|default('-', true) }}</p></div>
-      <div class="rounded-xl bg-slate-50 p-3"><p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Hari operasional</p><p class="mt-1 font-display text-xl font-extrabold text-slate-900">{{ metrics.jumlah_hari_operasional|default(0) }}</p></div>
-      <div class="rounded-xl bg-slate-50 p-3"><p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Data pengembangan</p><p class="mt-1 font-display text-xl font-extrabold text-slate-900">{{ metrics.pengembangan.hari|default(0) }} hari</p></div>
-      <div class="rounded-xl bg-slate-50 p-3"><p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Hold-out akhir</p><p class="mt-1 font-display text-xl font-extrabold text-slate-900">{{ metrics.hold_out.hari|default(0) }} hari</p></div>
-    </div>
-    <p class="mt-4 text-xs font-semibold text-slate-600">{{ metrics.pengembangan.Metode|default('-', true) }} · 5 fold, uji 21 hari/fold, train per fold: {{ metrics.pengembangan.train_per_fold|default([], true)|join(', ') }}</p>
-    <p class="mt-1 text-xs text-slate-500">{{ catatan.pembagian|default('-', true) }}</p>
-  </section>
-
-  <section class="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-    <div class="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h2 class="font-display text-lg font-bold text-slate-900">Feature Importance · 5 Faktor Utama</h2>
-        <p class="mt-1 text-sm text-slate-500">Faktor adonan dasar paling penting dengan label yang mudah dipahami tim dapur.</p>
-      </div>
-      <span class="rounded-lg bg-tealbrand/10 px-3 py-1.5 text-xs font-bold text-tealbrand">rf_adonan.joblib</span>
-    </div>
-    {% set insight_max = model_insight[0].penting if model_insight else 0 %}
-    <div class="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-      {% for item in model_insight %}
-        <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-          <p class="text-xs font-bold text-slate-800">{{ item.label }}</p>
-          <p class="mt-2 font-display text-xl font-extrabold text-tealbrand">{{ (item.penting * 100)|persen }}%</p>
-          <div class="mt-2 h-2 overflow-hidden rounded-full bg-slate-200">
-            <div class="h-full rounded-full bg-gradient-to-r from-tealbrand to-emerald-400" style="width: {{ (item.penting / insight_max * 100)|persen if insight_max > 0 else 0 }}%"></div>
-          </div>
-          <p class="mt-2 text-[11px] text-slate-500">{{ item.fitur }}</p>
-        </div>
-      {% else %}
-        <p class="text-sm text-slate-500">Faktor model belum tersedia. Latih ulang model untuk mengisinya.</p>
-      {% endfor %}
-    </div>
-  </section>
-
   {% set simulasi_utama = metrics.simulasi_level_layanan.get('0.8', {}) %}
-  <section class="mt-6 grid gap-3 sm:grid-cols-3">
-    <div class="rounded-2xl border border-teal-200 bg-teal-50/70 p-5 shadow-card">
-      <p class="text-[11px] font-bold uppercase tracking-wider text-tealbrand">RMSE Walk-forward Adonan</p>
-      <p class="mt-2 font-display text-2xl font-extrabold text-slate-950">{{ metrics.level.adonan.walk_forward.RMSE|default('-', true) }}</p>
-      <p class="mt-1 text-xs text-tealbrand/80">Selisih kuadrat pada validasi bergulir.</p>
-    </div>
-    <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-card">
-      <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">R² Walk-forward Adonan</p>
-      <p class="mt-2 font-display text-2xl font-extrabold text-slate-950">{{ metrics.level.adonan.walk_forward.R2|default('-', true) }}</p>
-      <p class="mt-1 text-xs text-slate-500">Variasi yang dapat dijelaskan model.</p>
-    </div>
-    <div class="rounded-2xl border border-gold/40 bg-gold/10 p-5 shadow-card">
-      <p class="text-[11px] font-bold uppercase tracking-wider text-amber-900">Kecukupan Level 80%</p>
-      <p class="mt-2 font-display text-2xl font-extrabold text-slate-950">{% if simulasi_utama %}{{ (simulasi_utama.proporsi_hari_tercukupi * 100)|persen }}%{% else %}-{% endif %}</p>
-      <p class="mt-1 text-xs text-amber-900/70">Proporsi hari tercukupi pada hold-out; rekomendasi kuantil = bahan pertimbangan, bukan keputusan otomatis.</p>
-    </div>
+  <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-card"><p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Dibuat</p><p class="mt-1 text-sm font-bold text-slate-900">{{ metrics.generated_at|default('-', true) }}</p></div>
+    <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-card"><p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">RMSE WF Adonan</p><p class="mt-1 font-display text-2xl font-extrabold text-slate-950">{{ metrics.level.adonan.walk_forward.RMSE|default('-', true) }}</p></div>
+    <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-card"><p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">R² WF Adonan</p><p class="mt-1 font-display text-2xl font-extrabold text-slate-950">{{ metrics.level.adonan.walk_forward.R2|default('-', true) }}</p></div>
+    <div class="rounded-xl border border-gold/40 bg-gold/10 p-4 shadow-card"><p class="text-[11px] font-bold uppercase tracking-wider text-amber-900">Kecukupan 80%</p><p class="mt-1 font-display text-2xl font-extrabold text-slate-950">{% if simulasi_utama %}{{ (simulasi_utama.proporsi_hari_tercukupi * 100)|persen }}%{% else %}-{% endif %}</p></div>
   </section>
 
-  <section class="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-    <div class="flex items-start gap-3">
-      <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-tealbrand/10 text-tealbrand"><i data-lucide="book-open" class="h-5 w-5"></i></span>
-      <div>
-        <h2 class="font-display text-base font-bold text-slate-900">Cara Membaca Metrik</h2>
-        <p class="mt-1 text-xs text-slate-500">Penjelasan singkat agar angka evaluasi mudah dipakai untuk keputusan harian.</p>
+  <section class="mt-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-card">
+    <p class="text-sm font-bold text-slate-800">5 Faktor Utama (Adonan)</p>
+    {% set insight_max = model_insight[0].penting if model_insight else 0 %}
+    <div class="mt-3 grid gap-3 sm:grid-cols-5">
+      {% for item in model_insight %}
+      <div class="rounded-lg bg-slate-50 p-3">
+        <p class="text-[11px] font-bold text-slate-700 truncate" title="{{ item.label }}">{{ item.label }}</p>
+        <p class="mt-1 font-display text-lg font-extrabold text-tealbrand">{{ (item.penting * 100)|persen }}%</p>
+        <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-200"><div class="h-full bg-tealbrand" style="width: {{ (item.penting / insight_max * 100)|persen if insight_max > 0 else 0 }}%"></div></div>
       </div>
-    </div>
-    <div class="mt-4 grid gap-3 text-xs leading-relaxed text-slate-600 sm:grid-cols-2 xl:grid-cols-3">
-      <div class="rounded-xl bg-slate-50 p-3"><p class="font-bold text-slate-900">MAE</p><p class="mt-1">Rata-rata meleset berapa butir dari penjualan sebenarnya.</p></div>
-      <div class="rounded-xl bg-slate-50 p-3"><p class="font-bold text-slate-900">RMSE</p><p class="mt-1">Mirip MAE, tapi kesalahan besar dihitung lebih berat.</p></div>
-      <div class="rounded-xl bg-slate-50 p-3"><p class="font-bold text-slate-900">WAPE</p><p class="mt-1">Persentase total meleset dibanding total penjualan; makin kecil makin baik.</p></div>
-      <div class="rounded-xl bg-slate-50 p-3"><p class="font-bold text-slate-900">MASE &lt; 1</p><p class="mt-1">Lebih baik daripada sekadar menyalin penjualan kemarin.</p></div>
-      <div class="rounded-xl bg-slate-50 p-3"><p class="font-bold text-slate-900">p &lt; 0,05</p><p class="mt-1">Peningkatan akurasi nyata secara statistik, bukan kebetulan.</p></div>
-      <div class="rounded-xl bg-slate-50 p-3"><p class="font-bold text-slate-900">Bias</p><p class="mt-1">Positif berarti cenderung memprediksi terlalu tinggi, negatif terlalu rendah.</p></div>
+      {% else %}<p class="text-sm text-slate-500">Belum tersedia.</p>{% endfor %}
     </div>
   </section>
 
-  <div class="mt-6 flex flex-wrap gap-2" role="tablist" aria-label="Tingkat model">
+  <div class="mt-5 flex flex-wrap gap-2" role="tablist">
     {% for level in level_order if level in metrics.level %}
-      {% set daftar_fitur = fitur_aktif.get(level, []) %}
-      <button type="button" data-eval-tab="{{ level }}" data-eval-active="{{ 'true' if loop.first else 'false' }}" role="tab"
-              class="rounded-xl px-4 py-2.5 text-sm font-bold transition {{ 'bg-tealbrand text-white shadow-lg shadow-tealbrand/20' if loop.first else 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50' }}">
-        {{ level_judul[level] }} {{ daftar_fitur|length }} Fitur
-      </button>
+    <button type="button" data-eval-tab="{{ level }}" role="tab" class="rounded-lg px-3 py-2 text-sm font-bold transition {{ 'bg-tealbrand text-white' if loop.first else 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50' }}">{{ level_judul[level] }}</button>
     {% endfor %}
   </div>
 
   {% for level in level_order if level in metrics.level %}
-    {% set detail = metrics.level[level] %}
-    {% set daftar_fitur = fitur_aktif.get(level, []) %}
-    <div data-eval-panel="{{ level }}" {{ 'hidden' if not loop.first else '' }} class="mt-5 space-y-6">
-      <section class="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-        <div class="flex flex-wrap items-end justify-between gap-3">
-          <div>
-        <h2 class="font-display text-lg font-bold text-slate-900">7 Metrik — {{ level_judul[level] }}</h2>
-        <p class="mt-1 text-xs text-slate-500">Walk-Forward Validation 5 fold (uji 21 hari/fold, 178 hari pengembangan) dan Hold-out 30 hari terakhir pada level yang sama.</p>
-          </div>
-          <span class="rounded-lg bg-tealbrand/10 px-3 py-1.5 text-xs font-bold text-tealbrand">{{ daftar_fitur|length }} fitur aktif</span>
-        </div>
-        <div class="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {% for name in metrik_names %}
-            <div class="rounded-xl border border-slate-200 p-4">
-              <p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">{{ name }}</p>
-              <div class="mt-2 flex items-end justify-between gap-3">
-                <p class="font-display text-xl font-extrabold text-slate-950">{{ detail.walk_forward[name] }}</p>
-                <p class="text-[11px] font-semibold text-slate-400">{{ detail.hold_out[name] }}</p>
-              </div>
-              <p class="mt-2 text-[11px] leading-relaxed text-slate-500">{{ metrik_info[name] }}</p>
-            </div>
-          {% endfor %}
-        </div>
-        <p class="mt-4 text-xs text-slate-500">
-          Parameter terbaik: <code class="rounded bg-slate-100 px-1.5 py-0.5">{{ detail.hyperparameter_terbaik.params|default({}, true) }}</code> ·
-          {{ detail.hyperparameter_terbaik.n_estimators|default(0) }} pohon ·
-          RMSE walk-forward {{ detail.hyperparameter_terbaik.rmse_walk_forward|default('-', true) }}.
-          Dipilih hanya dari data pengembangan.
-        </p>
-      </section>
-
-      <section class="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-        <h2 class="font-display text-lg font-bold text-slate-900">Lencana Fitur Aktif — {{ level_judul[level] }}</h2>
-        <p class="mt-1 text-xs text-slate-500">Daftar lengkap variabel yang dipakai model pada level ini.</p>
-        {% if daftar_fitur %}
-          <div class="mt-4 flex flex-wrap gap-2">
-            {% for fitur in daftar_fitur %}
-              <span class="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-semibold text-slate-700">
-                <span class="h-1.5 w-1.5 rounded-full bg-gold"></span>
-                {{ feature_labels.get(fitur, fitur) }}
-                <code class="text-[10px] text-slate-400">{{ fitur }}</code>
-              </span>
+  {% set detail = metrics.level[level] %}
+  {% set daftar_fitur = fitur_aktif.get(level, []) %}
+  <div data-eval-panel="{{ level }}" {{ 'hidden' if not loop.first else '' }} class="mt-4 space-y-4">
+    <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-card">
+      <div class="flex items-center justify-between gap-2"><h2 class="font-display text-base font-bold text-slate-900">Metrik — {{ level_judul[level] }}</h2><span class="text-xs font-bold text-tealbrand">{{ daftar_fitur|length }} fitur</span></div>
+      <div class="mt-3 overflow-x-auto scroll-thin">
+        <table class="w-full min-w-[560px] text-xs">
+          <thead class="bg-slate-50 text-left text-[10px] font-bold uppercase tracking-wider text-slate-500"><tr><th class="px-2 py-2">Metrik</th><th class="px-2 py-2 text-right">Walk-Forward</th><th class="px-2 py-2 text-right">Hold-out</th><th class="px-2 py-2">Arti</th></tr></thead>
+          <tbody class="divide-y divide-slate-100">
+            {% for name in metrik_names %}
+            <tr><td class="px-2 py-2 font-bold text-slate-700">{{ name }}</td><td class="px-2 py-2 text-right tabular-nums font-semibold">{{ detail.walk_forward[name] }}</td><td class="px-2 py-2 text-right tabular-nums text-slate-500">{{ detail.hold_out[name] }}</td><td class="px-2 py-2 text-slate-500">{{ metrik_info[name] }}</td></tr>
             {% endfor %}
-          </div>
-        {% else %}
-          <p class="mt-4 rounded-xl bg-slate-50 p-4 text-sm text-slate-500">Daftar fitur belum tersedia. Latih ulang model untuk mengisinya.</p>
-        {% endif %}
-      </section>
-    </div>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <details class="rounded-2xl border border-slate-200 bg-white p-4 shadow-card">
+      <summary class="cursor-pointer text-sm font-bold text-slate-700">Fitur aktif ({{ daftar_fitur|length }})</summary>
+      <div class="mt-3 flex flex-wrap gap-1.5">
+        {% for fitur in daftar_fitur %}<span class="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-700">{{ feature_labels.get(fitur, fitur) }}</span>{% else %}<span class="text-sm text-slate-500">Belum tersedia.</span>{% endfor %}
+      </div>
+    </details>
+  </div>
   {% endfor %}
 
-  <div class="mt-6 grid gap-6 xl:grid-cols-2">
-    <section class="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-      <h2 class="font-display text-lg font-bold text-slate-900">5 Metode Pembanding pada Hold-out yang Sama (Adonan)</h2>
-      <div class="mt-4 overflow-x-auto scroll-thin">
-        <table class="w-full min-w-[680px] text-xs">
-          <thead class="bg-slate-50 text-left text-[10px] font-bold uppercase tracking-wider text-slate-500">
-            <tr><th scope="col" class="px-2.5 py-2">Metode</th>{% for name in metrik_names %}<th scope="col" class="px-2.5 py-2 text-right">{{ name }}</th>{% endfor %}</tr>
-          </thead>
-          <tbody class="divide-y divide-slate-100">
-            <tr class="bg-teal-50 font-bold text-tealbrand"><td class="px-2.5 py-2">Random Forest (model)</td>{% for name in metrik_names %}<td class="px-2.5 py-2 text-right tabular-nums">{{ metrics.level.adonan.hold_out[name] }}</td>{% endfor %}</tr>
-            {% for method, values in (metrics.pembanding|default({}, true)).items() %}
-              <tr><td class="px-2.5 py-2"><span class="font-bold capitalize">{{ method|replace('_', ' ') }}</span><span class="block text-[10px] font-normal text-slate-500">{{ pembanding_info.get(method, '-') }}</span></td>{% for name in metrik_names %}<td class="px-2.5 py-2 text-right tabular-nums">{{ values[name] }}</td>{% endfor %}</tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      <p class="mt-4 text-[11px] leading-relaxed text-slate-500">{{ catatan.WAPE|default('-', true) }} · {{ catatan.MASE|default('-', true) }} · {{ catatan.MAPE_persen|default('-', true) }} · {{ catatan.Bias|default('-', true) }}</p>
-    </section>
+  <details class="mt-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-card">
+    <summary class="cursor-pointer text-sm font-bold text-slate-700">Pembanding Hold-out &amp; Diebold–Mariano (Adonan)</summary>
+    <div class="mt-4 overflow-x-auto scroll-thin">
+      <table class="w-full min-w-[640px] text-xs">
+        <thead class="bg-slate-50 text-left text-[10px] font-bold uppercase tracking-wider text-slate-500"><tr><th class="px-2 py-2">Metode</th>{% for name in metrik_names %}<th class="px-2 py-2 text-right">{{ name }}</th>{% endfor %}</tr></thead>
+        <tbody class="divide-y divide-slate-100">
+          <tr class="bg-teal-50 font-bold text-tealbrand"><td class="px-2 py-2">Random Forest</td>{% for name in metrik_names %}<td class="px-2 py-2 text-right tabular-nums">{{ metrics.level.adonan.hold_out[name] }}</td>{% endfor %}</tr>
+          {% for method, values in (metrics.pembanding|default({}, true)).items() %}
+          <tr><td class="px-2 py-2 capitalize">{{ method|replace('_',' ') }}</td>{% for name in metrik_names %}<td class="px-2 py-2 text-right tabular-nums">{{ values[name] }}</td>{% endfor %}</tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="mt-4 overflow-x-auto scroll-thin">
+      <table class="w-full min-w-[520px] text-xs">
+        <thead class="bg-slate-50 text-left text-[10px] font-bold uppercase tracking-wider text-slate-500"><tr><th class="px-2 py-2">Pembanding</th><th class="px-2 py-2 text-right">Statistik</th><th class="px-2 py-2 text-right">p-value</th><th class="px-2 py-2">Keterangan</th></tr></thead>
+        <tbody class="divide-y divide-slate-100">
+          {% for method, result in (metrics.diebold_mariano.hasil|default({}, true)).items() %}
+          <tr><td class="px-2 py-2 font-semibold capitalize">{{ method|replace('_',' ') }}</td><td class="px-2 py-2 text-right tabular-nums">{{ result.statistik }}</td><td class="px-2 py-2 text-right tabular-nums">{{ result.p_value }}</td><td class="px-2 py-2 text-slate-500">{{ result.keterangan_signifikansi }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
 
-    <section class="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-      <h2 class="font-display text-lg font-bold text-slate-900">Uji Diebold–Mariano terhadap 5 Pembanding (&alpha; = 5%)</h2>
-      <div class="mt-4 overflow-x-auto scroll-thin">
-        <table class="w-full min-w-[620px] text-xs">
-          <thead class="bg-slate-50 text-left text-[10px] font-bold uppercase tracking-wider text-slate-500">
-            <tr><th scope="col" class="px-2.5 py-2">Pembanding</th><th scope="col" class="px-2.5 py-2 text-right">Statistik</th><th scope="col" class="px-2.5 py-2 text-right">p-value</th><th scope="col" class="px-2.5 py-2">Keterangan</th><th scope="col" class="px-2.5 py-2">Arah</th></tr>
-          </thead>
-          <tbody class="divide-y divide-slate-100">
-            {% for method, result in (metrics.diebold_mariano.hasil|default({}, true)).items() %}
-              <tr>
-                <td class="px-2.5 py-2 font-bold capitalize">{{ method|replace('_', ' ') }}</td>
-                <td class="px-2.5 py-2 text-right tabular-nums">{{ result.statistik }}</td>
-                <td class="px-2.5 py-2 text-right tabular-nums">{{ result.p_value }}</td>
-                <td class="px-2.5 py-2"><span class="rounded-lg px-2 py-1 text-[10px] font-bold {{ 'bg-amber-50 text-amber-700' if result.keterangan_signifikansi.startswith('Berbeda') else 'bg-slate-100 text-slate-600' }}">{{ result.keterangan_signifikansi }}</span></td>
-                <td class="px-2.5 py-2 text-slate-500">{{ result.interpretasi }}</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
+  <details class="mt-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-card">
+    <summary class="cursor-pointer text-sm font-bold text-slate-700">Kuantil &amp; Simulasi Level Layanan</summary>
+    <div class="mt-4 grid gap-4 lg:grid-cols-2">
+      <div class="overflow-x-auto scroll-thin">
+        <table class="w-full min-w-[260px] text-xs"><thead class="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500"><tr><th class="px-2 py-2 text-left">Level</th><th class="px-2 py-2 text-right">Kuantil (butir)</th></tr></thead>
+        <tbody class="divide-y divide-slate-100">{% for key, value in (metrics.kuantil_residual|default({}, true)).items() %}<tr><td class="px-2 py-2">{{ (key|float * 100)|int }}%</td><td class="px-2 py-2 text-right font-bold tabular-nums">{{ value }}</td></tr>{% endfor %}</tbody></table>
       </div>
-      <p class="mt-4 text-[11px] leading-relaxed text-slate-500">
-        Pembanding dengan RMSE terbaik: <strong>{{ metrics.diebold_mariano.pembanding_terbaik|default('-', true)|replace('_', ' ') }}</strong>.
-        {{ metrics.diebold_mariano.keterangan|default('-', true) }} {{ catatan.diebold_mariano|default('-', true) }}
-        "Setara" bukan berarti nilainya sama, hanya tidak ada bukti kuat bahwa keduanya berbeda pada taraf 5%.
-      </p>
-    </section>
-  </div>
+      <div class="overflow-x-auto scroll-thin">
+        <table class="w-full min-w-[360px] text-xs"><thead class="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500"><tr><th class="px-2 py-2 text-left">Level</th><th class="px-2 py-2 text-right">Tercukupi</th><th class="px-2 py-2 text-right">Sisa</th><th class="px-2 py-2 text-right">Kurang</th></tr></thead>
+        <tbody class="divide-y divide-slate-100">{% for value in (metrics.simulasi_level_layanan|default({}, true)).values() %}<tr><td class="px-2 py-2">{{ value.level }}</td><td class="px-2 py-2 text-right tabular-nums">{{ (value.proporsi_hari_tercukupi * 100)|persen }}%</td><td class="px-2 py-2 text-right tabular-nums">{{ value.rata_rata_sisa_butir }}</td><td class="px-2 py-2 text-right tabular-nums">{{ value.rata_rata_kekurangan_butir }}</td></tr>{% endfor %}</tbody></table>
+      </div>
+    </div>
+    <p class="mt-3 text-[11px] text-slate-500">{{ catatan.kuantil|default('', true) }} {{ catatan.simulasi|default('', true) }}</p>
+  </details>
 
-  <div class="mt-6 grid gap-6 lg:grid-cols-2">
-    <section class="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-      <h2 class="font-display text-lg font-bold text-slate-900">Penyangga Kuantil Residual</h2>
-      <div class="mt-4 overflow-x-auto scroll-thin">
-        <table class="w-full min-w-[360px] text-sm">
-          <thead class="bg-slate-50 text-left text-[11px] font-bold uppercase tracking-wider text-slate-500"><tr><th scope="col" class="px-3 py-2.5">Level layanan</th><th scope="col" class="px-3 py-2.5 text-right">Kuantil (butir)</th></tr></thead>
-          <tbody class="divide-y divide-slate-100">
-            {% for key, value in (metrics.kuantil_residual|default({}, true)).items() %}
-              <tr><td class="px-3 py-2.5 font-semibold text-slate-700">{{ (key|float * 100)|int }}%</td><td class="px-3 py-2.5 text-right font-bold tabular-nums">{{ value }}</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      <p class="mt-4 text-xs leading-relaxed text-slate-500">{{ catatan.kuantil|default('-', true) }}</p>
-    </section>
+  <details class="mt-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-card">
+    <summary class="cursor-pointer text-sm font-bold text-slate-700">Cara membaca metrik</summary>
+    <div class="mt-3 grid gap-2 text-xs text-slate-600 sm:grid-cols-2 xl:grid-cols-3">
+      <p><b>MAE/RMSE</b>: meleset berapa butir; RMSE lebih sensitif kesalahan besar.</p>
+      <p><b>WAPE</b>: % total meleset; makin kecil makin baik.</p>
+      <p><b>MASE &lt; 1</b>: lebih baik dari menyalin penjualan kemarin.</p>
+      <p><b>R²</b>: variasi yang dijelaskan model; mendekati 1 baik.</p>
+      <p><b>p &lt; 0,05</b>: beda akurasi signifikan secara statistik (DM test).</p>
+      <p><b>Bias</b>: positif cenderung terlalu tinggi, negatif terlalu rendah.</p>
+    </div>
+  </details>
 
-    <section class="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-      <h2 class="font-display text-lg font-bold text-slate-900">Simulasi Kuantil pada Hold-out</h2>
-      <div class="mt-4 overflow-x-auto scroll-thin">
-        <table class="w-full min-w-[520px] text-sm">
-          <thead class="bg-slate-50 text-left text-[11px] font-bold uppercase tracking-wider text-slate-500"><tr><th scope="col" class="px-3 py-2.5">Layanan</th><th scope="col" class="px-3 py-2.5 text-right">Hari tercukupi</th><th scope="col" class="px-3 py-2.5 text-right">Rata-rata sisa</th><th scope="col" class="px-3 py-2.5 text-right">Rata-rata kurang</th></tr></thead>
-          <tbody class="divide-y divide-slate-100">
-            {% for value in (metrics.simulasi_level_layanan|default({}, true)).values() %}
-              <tr><td class="px-3 py-2.5 font-semibold text-slate-700">{{ value.level }}</td><td class="px-3 py-2.5 text-right tabular-nums">{{ (value.proporsi_hari_tercukupi * 100)|persen }}%</td><td class="px-3 py-2.5 text-right tabular-nums">{{ value.rata_rata_sisa_butir }}</td><td class="px-3 py-2.5 text-right tabular-nums">{{ value.rata_rata_kekurangan_butir }}</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      <p class="mt-4 text-xs leading-relaxed text-slate-500">{{ catatan.simulasi|default('-', true) }} Sisa besar berarti lebih banyak adonan tersisa; kekurangan besar berarti lebih banyak hari yang tidak tercukupi.</p>
-    </section>
-  </div>
 {% else %}
   <section class="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center shadow-card">
-    <span class="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-slate-100 text-slate-500"><i data-lucide="file-search" class="h-6 w-6"></i></span>
-    <h2 class="mt-4 font-display text-lg font-bold text-slate-900">Evaluasi belum tersedia</h2>
-    <p class="mx-auto mt-1 max-w-md text-sm text-slate-500">Jalankan pelatihan dan ekspor model terlebih dahulu.</p>
+    <p class="font-display text-lg font-bold text-slate-900">Evaluasi belum tersedia</p>
+    <p class="mt-1 text-sm text-slate-500">Latih model terlebih dahulu.</p>
   </section>
 {% endif %}
 {% endblock %}
 {% block scripts %}
 <script>
-  (function () {
-    var buttons = document.querySelectorAll('[data-eval-tab]');
-    var panels = document.querySelectorAll('[data-eval-panel]');
-    buttons.forEach(function (button) {
-      button.addEventListener('click', function () {
-        var target = button.getAttribute('data-eval-tab');
-        buttons.forEach(function (item) {
-          var active = item === button;
-          item.classList.toggle('bg-tealbrand', active);
-          item.classList.toggle('text-white', active);
-          item.classList.toggle('shadow-lg', active);
-          item.classList.toggle('border-slate-200', !active);
-          item.classList.toggle('bg-white', !active);
-          item.classList.toggle('text-slate-600', !active);
-        });
-        panels.forEach(function (panel) {
-          panel.hidden = panel.getAttribute('data-eval-panel') !== target;
-        });
-      });
-    });
-  })();
+(function(){
+  var btns=document.querySelectorAll('[data-eval-tab]'), panels=document.querySelectorAll('[data-eval-panel]');
+  btns.forEach(function(b){ b.addEventListener('click', function(){
+    var t=b.getAttribute('data-eval-tab');
+    btns.forEach(function(x){ var a=x===b; x.classList.toggle('bg-tealbrand',a); x.classList.toggle('text-white',a); x.classList.toggle('border',!a); x.classList.toggle('border-slate-200',!a); x.classList.toggle('bg-white',!a); x.classList.toggle('text-slate-600',!a); });
+    panels.forEach(function(p){ p.hidden=p.getAttribute('data-eval-panel')!==t; });
+  }); });
+})();
 </script>
 {% endblock %}
