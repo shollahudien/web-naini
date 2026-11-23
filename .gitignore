@@ -13,3 +13,5 @@ __pycache__/
 .env.*
 *.log
 dimsum_serasa_app/models/.staging_*/
+dimsum_serasa_app/models/archive/
+dimsum_serasa_app/data/snapshots/

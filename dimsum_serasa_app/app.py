@@ -31,6 +31,7 @@ from core.config import (
     ACTIVE_DATASET_PATH,
     COL_DATE,
     COL_JUMLAH,
+    DATA_DIR,
     FORECAST_HISTORY_PATH,
     DEFAULT_SERVICE_LEVEL,
     EVAL_METRICS_FILE,
@@ -155,6 +156,137 @@ def reset_targets() -> list[Path]:
     ]
 
 
+MODEL_ARCHIVE_DIR = MODELS_DIR / "archive"
+DATA_SNAPSHOT_DIR = DATA_DIR / "snapshots"
+MAX_ARCHIVES = 20
+MAX_SNAPSHOTS = 30
+AUTO_RETRAIN_NEW_DAYS = 1
+DRIFT_ABS_THRESHOLD = 40.0
+
+
+def _safe_float(value: object, default: float = 0.0) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return default
+    return number if pd.notna(number) else default
+
+
+def snapshot_active_dataset(reason: str = "upload") -> Path | None:
+    if not ACTIVE_DATASET_PATH.exists():
+        return None
+    DATA_SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    target = DATA_SNAPSHOT_DIR / f"dataset_{stamp}_{reason}_{uuid.uuid4().hex[:6]}.parquet"
+    shutil.copy2(ACTIVE_DATASET_PATH, target)
+    snapshots = sorted(DATA_SNAPSHOT_DIR.glob("dataset_*.parquet"), key=lambda p: p.stat().st_mtime, reverse=True)
+    for old in snapshots[MAX_SNAPSHOTS:]:
+        old.unlink(missing_ok=True)
+    return target
+
+
+def archive_current_model_artifacts(reason: str = "pre_retrain") -> Path | None:
+    existing = [MODELS_DIR / name for name in TRAINING_ARTIFACTS if (MODELS_DIR / name).exists()]
+    if not existing:
+        return None
+    MODEL_ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    archive_dir = MODEL_ARCHIVE_DIR / f"{stamp}_{reason}_{uuid.uuid4().hex[:6]}"
+    archive_dir.mkdir(parents=True, exist_ok=False)
+    manifest: dict[str, object] = {
+        "archived_at": pd.Timestamp.now().isoformat(timespec="seconds"),
+        "reason": reason,
+        "files": [],
+    }
+    for path in existing:
+        shutil.copy2(path, archive_dir / path.name)
+        manifest["files"].append({"name": path.name, "size": path.stat().st_size})
+    metrics = load_eval_metrics()
+    if metrics:
+        manifest["generated_at"] = metrics.get("generated_at")
+        manifest["rmse_adonan_holdout"] = (
+            metrics.get("level", {}).get("adonan", {}).get("hold_out", {}).get("RMSE")
+        )
+    with (archive_dir / "manifest.json").open("w", encoding="utf-8") as handle:
+        json.dump(manifest, handle, indent=2, ensure_ascii=False)
+    archives = sorted([p for p in MODEL_ARCHIVE_DIR.iterdir() if p.is_dir()], reverse=True)
+    for old in archives[MAX_ARCHIVES:]:
+        shutil.rmtree(old, ignore_errors=True)
+    return archive_dir
+
+
+def evaluate_candidate_artifacts(staging: Path) -> dict:
+    current = load_eval_metrics()
+    candidate_path = staging / EVAL_METRICS_FILE
+    try:
+        with candidate_path.open("r", encoding="utf-8") as handle:
+            candidate = json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        return {"accepted": True, "reason": "Metrik kandidat tidak terbaca; publish diteruskan."}
+    cur_rmse = _safe_float(
+        current.get("level", {}).get("adonan", {}).get("hold_out", {}).get("RMSE"), float("nan")
+    )
+    new_rmse = _safe_float(
+        candidate.get("level", {}).get("adonan", {}).get("hold_out", {}).get("RMSE"), float("nan")
+    )
+    if pd.isna(cur_rmse) or pd.isna(new_rmse):
+        return {"accepted": True, "reason": "Tidak ada metrik pembanding; kandidat diterima.", "candidate_rmse": new_rmse}
+    limit = max(cur_rmse * 1.15, cur_rmse + 5.0)
+    accepted = new_rmse <= limit
+    reason = (
+        f"RMSE hold-out adonan kandidat {new_rmse:.4f} <= batas {limit:.4f} (aktif {cur_rmse:.4f})."
+        if accepted
+        else f"RMSE hold-out adonan kandidat {new_rmse:.4f} melebihi batas {limit:.4f} (aktif {cur_rmse:.4f}); model lama dipertahankan."
+    )
+    return {"accepted": accepted, "reason": reason, "current_rmse": cur_rmse, "candidate_rmse": new_rmse}
+
+
+def get_drift_status(panel: pd.DataFrame | None) -> dict:
+    rows = match_forecast_history(panel) if panel is not None else []
+    matched = [r for r in rows if r.get("aktual_butir") is not None and r.get("selisih_butir") is not None]
+    recent = matched[-14:]
+    if not recent:
+        return {"level": "unknown", "message": "Belum ada riwayat prediksi yang tercocok dengan aktual.", "matched": 0}
+    mae = sum(abs(_safe_float(r.get("selisih_butir"))) for r in recent) / len(recent)
+    high = mae >= DRIFT_ABS_THRESHOLD
+    return {
+        "level": "warning" if high else "ok",
+        "message": (
+            f"Rata-rata selisih absolut {mae:.1f} butir pada {len(recent)} prediksi tercocok terakhir; pertimbangkan latih ulang."
+            if high
+            else f"Rata-rata selisih absolut {mae:.1f} butir pada {len(recent)} prediksi tercocok terakhir."
+        ),
+        "matched": len(recent),
+        "mae": round(mae, 2),
+    }
+
+
+def get_auto_retrain_status(status: dict | None, metrics: dict, drift: dict) -> dict:
+    if not status:
+        return {"needed": False, "reason": "Belum ada dataset aktif.", "new_days": 0}
+    generated = str(metrics.get("generated_at", ""))[:10] if metrics else ""
+    last_data = str(status.get("tanggal_akhir", ""))[:10]
+    new_days = 0
+    if generated and last_data and last_data > generated:
+        try:
+            dates = pd.date_range(start=generated, end=last_data, freq="D")
+            new_days = max(0, len(dates) - 1)
+        except Exception:
+            new_days = 1
+    elif not generated:
+        new_days = int(status.get("hari_operasional", 0))
+    needed = new_days >= AUTO_RETRAIN_NEW_DAYS or drift.get("level") == "warning" or not metrics
+    if not metrics:
+        reason = "Model belum dilatih."
+    elif drift.get("level") == "warning":
+        reason = drift["message"]
+    elif new_days >= AUTO_RETRAIN_NEW_DAYS:
+        reason = f"Ada {new_days} hari data baru sejak pelatihan terakhir; disarankan latih ulang."
+    else:
+        reason = "Model masih segar terhadap data aktif."
+    return {"needed": needed, "reason": reason, "new_days": new_days}
+
+
 TRAINING_ARTIFACTS = [*MODEL_FILES.values(), QUANTILES_FILE, EVAL_METRICS_FILE]
 training_control_lock = threading.Lock()
 training_state_lock = threading.Lock()
@@ -165,6 +297,8 @@ training_state = {
     "finished": "-",
     "durasi": "-",
     "error": None,
+    "archive": None,
+    "gate": None,
 }
 
 
@@ -196,15 +330,28 @@ def run_training_job(staging: Path) -> None:
         finished="-",
         durasi="-",
         error=None,
+        archive=None,
+        gate=None,
     )
     try:
         train_model(["--outdir", str(staging)])
-        set_training_state(detail="Memasang artefak model terbaru...")
+        gate = evaluate_candidate_artifacts(staging)
+        set_training_state(gate=gate["reason"])
+        if not gate.get("accepted"):
+            set_training_state(
+                status="warning",
+                detail="Kandidat model ditolak oleh gate evaluasi. Model lama dipertahankan.",
+                finished=time.strftime("%H:%M:%S"),
+                durasi=f"{time.time() - started:.0f} detik",
+            )
+            return
+        archive = archive_current_model_artifacts("pre_retrain")
+        set_training_state(detail="Memasang artefak model terbaru...", archive=str(archive) if archive else None)
         publish_training_artifacts(staging)
         load_artifacts()
         set_training_state(
             status="success",
-            detail="Pelatihan selesai. Prediksi dan evaluasi memakai model terbaru.",
+            detail=f"Pelatihan selesai. {gate['reason']}",
             finished=time.strftime("%H:%M:%S"),
             durasi=f"{time.time() - started:.0f} detik",
         )
@@ -230,15 +377,28 @@ def run_panel_training_job(staging: Path, panel: pd.DataFrame) -> None:
         finished="-",
         durasi="-",
         error=None,
+        archive=None,
+        gate=None,
     )
     try:
         train_model_from_panel(panel, staging, ACTIVE_DATASET_PATH)
-        set_training_state(detail="Memasang artefak model terbaru...")
+        gate = evaluate_candidate_artifacts(staging)
+        set_training_state(gate=gate["reason"])
+        if not gate.get("accepted"):
+            set_training_state(
+                status="warning",
+                detail="Kandidat model ditolak oleh gate evaluasi. Model lama dipertahankan.",
+                finished=time.strftime("%H:%M:%S"),
+                durasi=f"{time.time() - started:.0f} detik",
+            )
+            return
+        archive = archive_current_model_artifacts("pre_retrain_panel")
+        set_training_state(detail="Memasang artefak model terbaru...", archive=str(archive) if archive else None)
         publish_training_artifacts(staging)
         load_artifacts()
         set_training_state(
             status="success",
-            detail="Pelatihan dari panel aktif selesai. Model langsung dipakai tanpa restart.",
+            detail=f"Pelatihan dari panel aktif selesai. {gate['reason']}",
             finished=time.strftime("%H:%M:%S"),
             durasi=f"{time.time() - started:.0f} detik",
         )
@@ -299,11 +459,15 @@ def inject_dataset_status() -> dict:
         panel = None
     status = get_dataset_status(panel)
     metrics = load_eval_metrics()
+    drift = get_drift_status(panel)
+    auto_status = get_auto_retrain_status(status, metrics, drift)
     return {
         "dataset_status": status,
         "tanggal_prediksi": next_operational_date(panel) if panel is not None else None,
         "training_status": get_training_state(),
         "model_freshness": get_model_freshness(status, metrics),
+        "drift_status": drift,
+        "auto_retrain_status": auto_status,
     }
 
 
@@ -318,7 +482,20 @@ def file_too_large(_error):
 
 @app.get("/latih")
 def latih():
-    return render_template("latih.html")
+    panel = active_dataset_or_none()
+    status = get_dataset_status(panel)
+    metrics = load_eval_metrics()
+    drift = get_drift_status(panel)
+    auto_status = get_auto_retrain_status(status, metrics, drift)
+    archives = sorted([p for p in MODEL_ARCHIVE_DIR.iterdir() if p.is_dir()], reverse=True)[:5] if MODEL_ARCHIVE_DIR.exists() else []
+    snapshots = sorted(DATA_SNAPSHOT_DIR.glob("dataset_*.parquet"), reverse=True)[:5] if DATA_SNAPSHOT_DIR.exists() else []
+    return render_template(
+        "latih.html",
+        drift_status=drift,
+        auto_retrain_status=auto_status,
+        model_archives=[p.name for p in archives],
+        dataset_snapshots=[p.name for p in snapshots],
+    )
 
 
 @app.post("/latih-ulang")
@@ -407,6 +584,19 @@ def status_latih():
     return jsonify(get_training_state())
 
 
+@app.post("/retrain-auto")
+def retrain_auto():
+    panel = active_dataset_or_none()
+    status = get_dataset_status(panel)
+    metrics = load_eval_metrics()
+    drift = get_drift_status(panel)
+    auto_status = get_auto_retrain_status(status, metrics, drift)
+    if not auto_status.get("needed"):
+        flash("Model masih segar; retrain otomatis tidak diperlukan.", "info")
+        return redirect(url_for("latih"))
+    return retrain()
+
+
 @app.get("/dashboard")
 def dashboard():
     panel = load_active_dataset()
@@ -475,10 +665,13 @@ def upload():
                         )
                         merged, merge_info = merge_active_panels(active, panel, mode)
                         save_active_dataset(merged)
+                        snapshot_path = snapshot_active_dataset(f"upload_{mode}")
                         metrics = dataset_metrics(merged)
                         warnings = list(
                             dict.fromkeys(detail["warnings"] + merge_info["warnings"])
                         )
+                        if snapshot_path:
+                            warnings.append(f"Snapshot dataset disimpan: {snapshot_path.name}.")
                         valid_rows = int(
                             (
                                 pd.to_numeric(panel[COL_JUMLAH], errors="coerce").fillna(0)
