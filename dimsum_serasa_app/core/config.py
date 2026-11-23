@@ -230,10 +230,9 @@ HOLIDAY_DATES = frozenset(HOLIDAYS_2026) | frozenset(CUTI_BERSAMA_2026)
 
 SERVICE_LEVELS = (0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
 DEFAULT_SERVICE_LEVEL = 0.8
+# Batasan Masalah Poin 6: prediksi khusus 1 hari operasional ke depan (t+1)
 FORECAST_PERIODS = {
-    "harian": {"label": "Harian", "hari": 1},
-    "mingguan": {"label": "Mingguan", "hari": 7},
-    "bulanan": {"label": "Bulanan", "hari": 30},
+    "harian": {"label": "1 Hari Operasional (t+1)", "hari": 1},
 }
 PROPORTION_WINDOW = 28
 MAX_ZERO_STREAK = 14

@@ -561,9 +561,10 @@ def predict_range(
     panel: pd.DataFrame,
     target_date: date,
     service_level: float,
-    periode: str,
+    periode: str = "harian",
 ) -> dict:
-    """Prediksi harian/mingguan/bulanan dengan peramalan berulang."""
+    """Prediksi khusus 1 hari operasional ke depan (t+1)."""
+    periode = "harian"
     if periode not in FORECAST_PERIODS:
         raise ValidationError("Periode prediksi tidak dikenali.")
     target_date, service_level = _validated_prediction_input(

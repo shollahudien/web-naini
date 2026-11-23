@@ -612,10 +612,10 @@ def prediksi():
             request.form.get("tanggal_prediksi", "").strip()
             or request.form.get("tanggal", "").strip()
         )
-        selected_periode = request.form.get("periode", "harian").strip()
-        if selected_periode not in FORECAST_PERIODS:
-            flash("Periode prediksi tidak dikenali.", "danger")
-            selected_periode = "harian"
+        # Batasan Masalah Poin 6: prediksi dikunci 1 hari operasional ke depan (t+1)
+        selected_periode = "harian"
+        if request.form.get("periode", "harian").strip() not in FORECAST_PERIODS:
+            flash("Periode prediksi dikunci ke 1 hari operasional ke depan (t+1).", "warning")
         level_text = (
             request.form.get("service_level", "").strip()
             or request.form.get("level_layanan", "").strip()
@@ -637,8 +637,8 @@ def prediksi():
         date_valid = False
         if not selected_date:
             flash(
-                "Tanggal belum terisi dengan benar. Tanggal prediksi wajib diisi; pilih tanggal "
-                f"setelah {tanggal_terakhir.isoformat()}, minimal {target.isoformat()}.",
+                "Tanggal belum terisi dengan benar. Pilih tanggal prediksi "
+                f"{target.isoformat()} (1 hari operasional setelah {tanggal_terakhir.isoformat()}).",
                 "danger",
             )
         else:
@@ -647,12 +647,11 @@ def prediksi():
             except ValueError:
                 flash("Format tanggal prediksi belum benar. Gunakan format YYYY-MM-DD.", "danger")
             else:
-                if chosen_date <= tanggal_terakhir:
+                if chosen_date != target:
                     flash(
-                        f"Tanggal prediksi harus setelah {tanggal_terakhir.isoformat()}. "
-                        f"Untuk sekarang hanya tanggal {target.isoformat()} dan setelahnya yang "
-                        "bisa dihitung sebagai hari pertama rentang. Tanggal yang sudah lewat "
-                        "belum tersedia.",
+                        f"Prediksi dikunci untuk 1 hari operasional ke depan (t+1). "
+                        f"Pilih tanggal {target.isoformat()} (setelah hari operasional terakhir "
+                        f"{tanggal_terakhir.isoformat()}).",
                         "danger",
                     )
                 else:

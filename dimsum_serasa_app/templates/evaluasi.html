@@ -27,6 +27,7 @@
   </p>
   <h1 class="font-display text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl">Evaluasi Model &amp; Fitur</h1>
   <p class="mt-1 text-sm text-slate-500">Semua angka dihitung dari data latih, validasi walk-forward, dan hold-out yang sebenarnya.</p>
+  <p class="mt-1 text-xs font-semibold text-tealbrand">RM2: Walk-Forward Validation 5 fold (uji 21 hari/fold, 178 hari pengembangan) + Hold-out 30 hari terakhir, 7 metrik, 5 pembanding, uji Diebold–Mariano (&alpha;=5%).</p>
 </div>
 
 <section data-training-card data-training-status="{{ training_status.status }}" class="no-print mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-teal-200 bg-teal-50/70 p-4 shadow-card">
@@ -60,7 +61,7 @@
       <div class="rounded-xl bg-slate-50 p-3"><p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Data pengembangan</p><p class="mt-1 font-display text-xl font-extrabold text-slate-900">{{ metrics.pengembangan.hari|default(0) }} hari</p></div>
       <div class="rounded-xl bg-slate-50 p-3"><p class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Hold-out akhir</p><p class="mt-1 font-display text-xl font-extrabold text-slate-900">{{ metrics.hold_out.hari|default(0) }} hari</p></div>
     </div>
-    <p class="mt-4 text-xs font-semibold text-slate-600">{{ metrics.pengembangan.Metode|default('-', true) }} · train per fold: {{ metrics.pengembangan.train_per_fold|default([], true)|join(', ') }}</p>
+    <p class="mt-4 text-xs font-semibold text-slate-600">{{ metrics.pengembangan.Metode|default('-', true) }} · 5 fold, uji 21 hari/fold, train per fold: {{ metrics.pengembangan.train_per_fold|default([], true)|join(', ') }}</p>
     <p class="mt-1 text-xs text-slate-500">{{ catatan.pembagian|default('-', true) }}</p>
   </section>
 
@@ -104,7 +105,7 @@
     <div class="rounded-2xl border border-gold/40 bg-gold/10 p-5 shadow-card">
       <p class="text-[11px] font-bold uppercase tracking-wider text-amber-900">Kecukupan Level 80%</p>
       <p class="mt-2 font-display text-2xl font-extrabold text-slate-950">{% if simulasi_utama %}{{ (simulasi_utama.proporsi_hari_tercukupi * 100)|persen }}%{% else %}-{% endif %}</p>
-      <p class="mt-1 text-xs text-amber-900/70">Proporsi hari dengan adonan mencukupi pada hold-out.</p>
+      <p class="mt-1 text-xs text-amber-900/70">Proporsi hari tercukupi pada hold-out; rekomendasi kuantil = bahan pertimbangan, bukan keputusan otomatis.</p>
     </div>
   </section>
 
@@ -143,8 +144,8 @@
       <section class="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
         <div class="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 class="font-display text-lg font-bold text-slate-900">7 Metrik — {{ level_judul[level] }}</h2>
-            <p class="mt-1 text-xs text-slate-500">Walk-forward dan hold-out pada level yang sama.</p>
+        <h2 class="font-display text-lg font-bold text-slate-900">7 Metrik — {{ level_judul[level] }}</h2>
+        <p class="mt-1 text-xs text-slate-500">Walk-Forward Validation 5 fold (uji 21 hari/fold, 178 hari pengembangan) dan Hold-out 30 hari terakhir pada level yang sama.</p>
           </div>
           <span class="rounded-lg bg-tealbrand/10 px-3 py-1.5 text-xs font-bold text-tealbrand">{{ daftar_fitur|length }} fitur aktif</span>
         </div>
@@ -208,7 +209,7 @@
     </section>
 
     <section class="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-      <h2 class="font-display text-lg font-bold text-slate-900">Uji Diebold–Mariano terhadap 5 Pembanding</h2>
+      <h2 class="font-display text-lg font-bold text-slate-900">Uji Diebold–Mariano terhadap 5 Pembanding (&alpha; = 5%)</h2>
       <div class="mt-4 overflow-x-auto scroll-thin">
         <table class="w-full min-w-[620px] text-xs">
           <thead class="bg-slate-50 text-left text-[10px] font-bold uppercase tracking-wider text-slate-500">
