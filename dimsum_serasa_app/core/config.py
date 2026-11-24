@@ -1,48 +1,42 @@
-"""Konstanta bisnis, validasi, kalender, dan lokasi artefak Dimsum Serasa."""
+"""
+Konfigurasi Domain dan Fitur untuk Sistem Prediksi Dimsum Serasa.
+Bersifat mutlak non-finansial: hanya satuan porsi, butir, adonan, dan level layanan.
+Semua fitur mustai pakai encoding tetap dari config ini (bukan .cat.codes dinamis).
+"""
 
-from __future__ import annotations
+import os
 
-from datetime import date
-from pathlib import Path
+# === 6 Varian Resmi & Pemetaan Kode Tetap ===
+# Alias kode varian: ori/original -> Original, nori -> Mentai Nori, keju -> Mentai Cheese, bbq/spicy bbq -> Spicy BBQ, mix -> Mix, goreng/dimsum goreng -> Dimsum Goreng
+VARIAN_TO_CODE = {
+    "original": "Original",
+    "ori": "Original",
+    "mentai nori": "Mentai Nori",
+    "nori": "Mentai Nori",
+    "mentai cheese": "Mentai Cheese",
+    "keju": "Mentai Cheese",
+    "spicy bbq": "Spicy BBQ",
+    "bbq": "Spicy BBQ",
+    "mix": "Mix",
+    "dimsum goreng": "Dimsum Goreng",
+    "goreng": "Dimsum Goreng",
+}
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-MODELS_DIR = BASE_DIR / "models"
-DATA_DIR = BASE_DIR / "data"
-ACTIVE_DATASET_PATH = DATA_DIR / "active_dataset.parquet"
-FORECAST_HISTORY_PATH = DATA_DIR / "forecast_history.json"
-EXAMPLE_DATASET_PATH = DATA_DIR / "contoh_penjualan.xlsx"
-
-VARIANTS = (
-    "Original",
-    "Mentai Nori",
-    "Mentai Cheese",
-    "Spicy BBQ",
-    "Mix",
-    "Dimsum Goreng",
-)
-
-SIZES = ("M", "L", "XL", "Duo", "Trio")
-VALID_SIZES_TEXT = ", ".join(SIZES)
-
-ACTIVE_COMBINATIONS = (
-    ("Original", "M"),
-    ("Original", "L"),
-    ("Original", "XL"),
-    ("Mentai Nori", "M"),
-    ("Mentai Nori", "L"),
-    ("Mentai Nori", "XL"),
-    ("Mentai Cheese", "M"),
-    ("Mentai Cheese", "L"),
-    ("Mentai Cheese", "XL"),
-    ("Spicy BBQ", "M"),
-    ("Spicy BBQ", "L"),
-    ("Spicy BBQ", "XL"),
-    ("Mix", "Duo"),
-    ("Mix", "Trio"),
-    ("Dimsum Goreng", "M"),
-    ("Dimsum Goreng", "L"),
-    ("Dimsum Goreng", "XL"),
-)
+# === 5 Ukuran Resmi & Konversi Porsi ke Butir ===
+# 17 kombinasi valid: Mix hanya Duo/Trio, 5 varian lain M/L/XL/Duo/Trio
+# Semua kunci diaktifkan case-insensitive (M/m, L/l, XL/xl, Duo/duo, Trio/trio)
+UKURAN_TO_CODE = {
+    "M": "M",
+    "m": "M",
+    "L": "L",
+    "l": "L",
+    "XL": "XL",
+    "xl": "XL",
+    "Duo": "Duo",
+    "duo": "Duo",
+    "Trio": "Trio",
+    "trio": "Trio",
+}
 
 PCS_PER_PORSI = {
     "M": 4,
@@ -52,200 +46,77 @@ PCS_PER_PORSI = {
     "Trio": 8,
 }
 
-VARIAN_TO_CODE = {
-    "Original": 1,
-    "Mentai Nori": 2,
-    "Mentai Cheese": 3,
-    "Spicy BBQ": 4,
-    "Mix": 5,
-    "Dimsum Goreng": 6,
-}
-UKURAN_TO_CODE = {"M": 1, "L": 2, "XL": 3, "Duo": 4, "Trio": 5}
+# === Batasan Mutlak (Wajib Dipatuhi di Semua Tahap) ===
+# Fokus 100% pada perencanaan produksi dalam satuan porsi, butir, adonan dasar, dan level layanan (%).
+# Dilarang menambahkan fitur atau istilah finansial (harga, modal, biaya, profit, laba, rupiah).
+# Hari stok habis (Sisa <= 0) diperlakukan sebagai batas bawah permintaan (censored demand),
+# dan rekomendasi produksi bersifat bahan pertimbangan (bukan keputusan otomatis).
 
-VARIANT_CODES = VARIAN_TO_CODE
-SIZE_CODES = UKURAN_TO_CODE
-FEATURE_VERSION = 2
+# === Kalender 2026 ===
+# Libur nasional & cuti bersama 2026
+HOLIDAYS_2026 = [
+    "2026-01-01",  # Natal
+    "2026-02-05",  # Imlek
+    "2026-03-29",  # Penanggalan
+    "2026-04-01",  # Cuti bersama hari ke-1
+    "2026-04-02",  # Cuti bersama hari ke-2
+    "2026-04-03",  # Cuti bersama hari ke-3 & rilis Dimsum Goreng
+    "2026-05-01",  # Hari Buruh
+    "2026-05-15",  # Waisak
+    "2026-06-01",  # Hari jadi Indonesia
+    "2026-08-17",  # Hari kemerdekaan
+    "2026-12-25",  # Natal ke-2
+]
 
-FEATURE_LABELS = {
-    "varian_code": "Kode varian",
-    "ukuran_code": "Kode ukuran",
-    "pcs_per_porsi": "Jumlah butir per porsi",
-    "day_of_week": "Hari dalam minggu",
-    "is_weekend": "Hari akhir pekan",
-    "day_of_month": "Tanggal dalam bulan",
-    "gap_hari_tutup": "Jarak sejak hari tutup sebelumnya",
-    "is_after_closed": "Kondisi setelah hari tutup",
-    "is_holiday": "Hari libur",
-    "is_pre_holiday": "Hari menjelang libur",
-    "is_post_holiday": "Hari setelah libur",
-    "habis_kemarin": "Status stok habis hari sebelumnya",
-    "lag_1": "Penjualan butir hari sebelumnya",
-    "lag_2": "Penjualan butir 2 hari lalu",
-    "lag_3": "Penjualan butir 3 hari lalu",
-    "lag_7": "Penjualan butir 7 hari lalu",
-    "lag_14": "Penjualan butir 14 hari lalu",
-    "roll_mean_3": "Rata-rata penjualan 3 hari terakhir",
-    "roll_mean_7": "Rata-rata penjualan 7 hari terakhir",
-    "roll_mean_14": "Rata-rata penjualan 14 hari terakhir",
-    "roll_mean_28": "Rata-rata penjualan 28 hari terakhir",
-    "roll_std_7": "Naik-turunnya penjualan 7 hari terakhir",
-    "roll_max_7": "Penjualan tertinggi 7 hari terakhir",
-    "dow_mean_4": "Rata-rata 4 hari sejenis terakhir",
-    "prev_is_zero": "Status tanpa penjualan hari sebelumnya",
-    "zero_count_7": "Jumlah hari tanpa penjualan 7 hari terakhir",
-    "hit_rate_7": "Frekuensi hari terjual 7 hari terakhir",
-    "hit_rate_14": "Frekuensi hari terjual 14 hari terakhir",
-    "nonzero_mean_14": "Rata-rata butir saat terjual 14 hari terakhir",
-    "zero_streak": "Rentetan hari tanpa penjualan",
-}
+# Libur Sekolah 2026 (31 hari Januari + 30 hari Juni)
+LIBUR_SEKOLAH_2026 = [
+    "2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04", "2026-01-05",
+    "2026-01-06", "2026-01-07", "2026-01-08", "2026-01-09", "2026-01-10",
+    "2026-01-11", "2026-01-12", "2026-01-13", "2026-01-14", "2026-01-15",
+    "2026-01-16", "2026-01-17", "2026-01-18", "2026-01-19", "2026-01-20",
+    "2026-01-21", "2026-01-22", "2026-01-23", "2026-01-24", "2026-01-25",
+    "2026-01-26", "2026-01-27", "2026-01-28", "2026-01-29", "2026-01-30",
+    "2026-01-31",
+    "2026-06-01", "2026-06-02", "2026-06-03", "2026-06-04", "2026-06-05",
+    "2026-06-06", "2026-06-07", "2026-06-08", "2026-06-09", "2026-06-10",
+    "2026-06-11", "2026-06-12", "2026-06-13", "2026-06-14", "2026-06-15",
+    "2026-06-16", "2026-06-17", "2026-06-18", "2026-06-19", "2026-06-20",
+    "2026-06-21", "2026-06-22", "2026-06-23", "2026-06-24", "2026-06-25",
+    "2026-06-26", "2026-06-27", "2026-06-28", "2026-06-29", "2026-06-30",
+]
 
+# Event Dates 2026 (8 event terpenting)
+EVENT_DATES_2026 = [
+    "2026-03-29",  # Penanggalan
+    "2026-04-01",  # Cuti bersama ke-1
+    "2026-04-02",  # Cuti bersama ke-2
+    "2026-04-03",  # Cuti bersama ke-3 & rilis Dimsum Goreng
+    "2026-05-01",  # Hari Buruh
+    "2026-05-15",  # Waisak
+    "2026-06-01",  # Hari jadi Indonesia
+    "2026-08-17",  # Hari kemerdekaan
+]
 
-def normalize_key(value: object) -> str:
-    if value is None:
-        return ""
-    return " ".join(str(value).strip().casefold().split())
+# === Fitur Kuantil & Level Layanan ===
+SERVICE_LEVELS = [50, 60, 70, 80, 90, 95]
+DIMSUM_GORENG_RELEASE = "2026-04-03"  # Level layanan untuk kuantil prediksi
 
+# === Identifikasi Fitur (Wajib Ada di Setiap File Fitur) ===
+# FEATURE_VERSION: Digunakan untuk mendeteksi model stale di recommender.py
+# Pastikan setiap file fitur menyertakan variabel ini dengan value yang konsisten
+FEATURE_VERSION = 3
 
-def normalize_column_name(value: object) -> str:
-    """Bersihkan nama kolom Excel: hapus spasi tepi, lowercase, rapikan spasi."""
-    if value is None:
-        return ""
-    return " ".join(str(value).strip().lower().split())
+# === Path Standar Berkas ===
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA_PATH = os.path.join(BASE_DIR, "data")
+ACTIVE_DATASET_PATH = os.path.join(DATA_PATH, "active_dataset.parquet")
+MAX_UPLOAD_SIZE_BYTES = 16 * 1024 * 1024
+FORECAST_HISTORY_PATH = os.path.join(DATA_PATH, "forecast_history.json")
+MODELS_DIR = os.path.join(BASE_DIR, "models")
 
-
-BASE_DOUGH_VARIANT = "Original"
-GORENG_VARIANT = "Dimsum Goreng"
-GORENG_RELEASE_DATE = date(2026, 4, 3)
-
-SALES_REQUIRED_COLUMNS = ("Tanggal", "Varian", "Ukuran", "Jumlah")
-PRODUCTION_REQUIRED_COLUMNS = ("Tanggal", "Total", "Sisa")
-
-COL_DATE = "Tanggal"
-COL_VARIAN = "Varian"
-COL_UKURAN = "Ukuran"
-COL_JUMLAH = "Jumlah"
-COL_BUTIR = "butir"
-COL_STOK_HABIS = "stok_habis"
-COL_PRODUKSI_TOTAL = "produksi_total"
-COL_SISA_TOTAL = "sisa_total"
-SOURCE_ROWS_COLUMN = "__source_rows__"
-PRODUCTION_COLUMNS_INTERNAL = (COL_DATE, COL_PRODUKSI_TOTAL, COL_SISA_TOTAL)
-
-COLUMN_ALIASES = {
-    normalize_column_name("Tanggal"): COL_DATE,
-    normalize_column_name("Tgl"): COL_DATE,
-    normalize_column_name("Date"): COL_DATE,
-    normalize_column_name("Tanggal Transaksi"): COL_DATE,
-    normalize_column_name("Tanggal Penjualan"): COL_DATE,
-    normalize_column_name("Varian"): COL_VARIAN,
-    normalize_column_name("Menu"): COL_VARIAN,
-    normalize_column_name("Produk"): COL_VARIAN,
-    normalize_column_name("Rasa"): COL_VARIAN,
-    normalize_column_name("Jenis"): COL_VARIAN,
-    normalize_column_name("Nama Varian"): COL_VARIAN,
-    normalize_column_name("Ukuran"): COL_UKURAN,
-    normalize_column_name("Size"): COL_UKURAN,
-    normalize_column_name("Porsi"): COL_UKURAN,
-    normalize_column_name("Ukuran Porsi"): COL_UKURAN,
-    normalize_column_name("Jumlah"): COL_JUMLAH,
-    normalize_column_name("Terjual"): COL_JUMLAH,
-    normalize_column_name("Jumlah Terjual"): COL_JUMLAH,
-    normalize_column_name("Jumlah Porsi"): COL_JUMLAH,
-    normalize_column_name("Qty"): COL_JUMLAH,
-    normalize_column_name("Total"): COL_PRODUKSI_TOTAL,
-    normalize_column_name("Total Butir"): COL_PRODUKSI_TOTAL,
-    normalize_column_name("Sisa"): COL_SISA_TOTAL,
-    normalize_column_name("Sisa Butir"): COL_SISA_TOTAL,
-}
-
-VARIANT_CODE_ALIASES = {
-    "ori": "Original",
-    "original": "Original",
-    "nori": "Mentai Nori",
-    "mentai nori": "Mentai Nori",
-    "keju": "Mentai Cheese",
-    "mentai cheese": "Mentai Cheese",
-    "bbq": "Spicy BBQ",
-    "spicy bbq": "Spicy BBQ",
-    "mix": "Mix",
-    "goreng": "Dimsum Goreng",
-    "dimsum goreng": "Dimsum Goreng",
-}
-
-SIZE_CODE_ALIASES = {
-    "m": "M",
-    "l": "L",
-    "xl": "XL",
-    "duo": "Duo",
-    "trio": "Trio",
-}
-
-VARIANT_ALIASES = {normalize_key(name): name for name in VARIANTS}
-VARIANT_ALIASES.update(VARIANT_CODE_ALIASES)
-SIZE_ALIASES = {normalize_key(name): name for name in SIZES}
-SIZE_ALIASES.update({"x l": "XL", "xl": "XL", **SIZE_CODE_ALIASES})
-
-SALES_SHEET_NAME = normalize_column_name("Penjualan")
-PRODUCTION_SHEET_NAME = normalize_column_name("Produksi")
-IGNORED_SHEET_NAMES = frozenset(
-    {
-        normalize_column_name("Petunjuk"),
-        normalize_column_name("Cara Pakai"),
-        normalize_column_name("Catatan Koreksi"),
-    }
-)
-
-HOLIDAYS_2026 = {
-    date(2026, 1, 1): "Tahun Baru 2026 Masehi",
-    date(2026, 1, 16): "Isra Mikraj Nabi Muhammad SAW",
-    date(2026, 2, 17): "Tahun Baru Imlek 2577 Kongzili",
-    date(2026, 3, 19): "Hari Suci Nyepi (Tahun Baru Saka 1948)",
-    date(2026, 3, 21): "Idulfitri 1447 H",
-    date(2026, 3, 22): "Idulfitri 1447 H",
-    date(2026, 4, 3): "Wafat Yesus Kristus",
-    date(2026, 4, 5): "Kebangkitan Yesus Kristus (Paskah)",
-    date(2026, 5, 1): "Hari Buruh Internasional",
-    date(2026, 5, 14): "Kenaikan Yesus Kristus",
-    date(2026, 5, 27): "Iduladha 1447 H",
-    date(2026, 5, 31): "Hari Raya Waisak 2570 BE",
-    date(2026, 6, 1): "Hari Lahir Pancasila",
-    date(2026, 6, 16): "1 Muharam Tahun Baru Islam 1448 H",
-    date(2026, 8, 17): "Proklamasi Kemerdekaan RI",
-    date(2026, 8, 25): "Maulid Nabi Muhammad SAW",
-    date(2026, 12, 25): "Kelahiran Yesus Kristus",
-}
-
-CUTI_BERSAMA_2026 = {
-    date(2026, 2, 16): "Cuti Bersama Imlek 2577",
-    date(2026, 3, 18): "Cuti Bersama Hari Suci Nyepi",
-    date(2026, 3, 20): "Cuti Bersama Idulfitri 1447 H",
-    date(2026, 3, 23): "Cuti Bersama Idulfitri 1447 H",
-    date(2026, 3, 24): "Cuti Bersama Idulfitri 1447 H",
-    date(2026, 5, 15): "Cuti Bersama Kenaikan Yesus Kristus",
-    date(2026, 5, 28): "Cuti Bersama Iduladha 1447 H",
-    date(2026, 12, 24): "Cuti Bersama Kelahiran Yesus Kristus",
-}
-
-HOLIDAY_DATES = frozenset(HOLIDAYS_2026) | frozenset(CUTI_BERSAMA_2026)
-
-SERVICE_LEVELS = (0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
-DEFAULT_SERVICE_LEVEL = 0.8
-# Batasan Masalah Poin 6: prediksi khusus 1 hari operasional ke depan (t+1)
-FORECAST_PERIODS = {
-    "harian": {"label": "1 Hari Operasional (t+1)", "hari": 1},
-}
-PROPORTION_WINDOW = 28
-MAX_ZERO_STREAK = 14
-UNKNOWN_VALUE = -1
-
-MODEL_FILES = {
-    "menu_ukuran": "rf_menu_ukuran.joblib",
-    "varian": "rf_varian.joblib",
-    "adonan": "rf_adonan.joblib",
-}
-QUANTILES_FILE = "quantiles.json"
-EVAL_METRICS_FILE = "eval_metrics.json"
-
-
-def service_key(level: float) -> str:
-    return f"{float(level):g}"
+RF_MENU_UKURAN_PATH = os.path.join(MODELS_DIR, "rf_menu_ukuran.joblib")
+RF_VARIAN_PATH = os.path.join(MODELS_DIR, "rf_varian.joblib")
+RF_ADONAN_PATH = os.path.join(MODELS_DIR, "rf_adonan.joblib")
+QUANTILES_PATH = os.path.join(MODELS_DIR, "quantiles.json")
+EVAL_METRICS_PATH = os.path.join(MODELS_DIR, "eval_metrics.json")
+TRAINING_METADATA_PATH = os.path.join(MODELS_DIR, "training_metadata.json")

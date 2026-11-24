@@ -1,373 +1,135 @@
 {% extends "base.html" %}
-{% block title %}Unggah & Validasi Data{% endblock %}
+{% set page_title = "Unggah Data" %}
+{% block title %}Unggah Data · Dimsum Serasa{% endblock %}
 {% block content %}
-{% set status = dataset_status or {} %}
-{% set ringkas = upload_metrics or status or {} %}
-{% set hasil = upload_result or {} %}
-{% set daftar_preview = preview_rows or [] %}
-{% set mode_default = upload_mode_default or ('append' if status else 'replace') %}
-{% set tahap = 1 if not status else (2 if training_status.status not in ('success',) else 3) %}
-{% set step1_done = status %}
-{% set step2_done = model_freshness.segar %}
-{% set step3_ready = step1_done and step2_done %}
-
-<div class="mb-6 flex flex-wrap items-center justify-between gap-3">
-  <div>
-    <h1 class="font-display text-2xl font-extrabold tracking-tight text-slate-950 sm:text-3xl">Unggah Data Penjualan</h1>
-    <p class="mt-1 text-sm text-slate-500">Unggah Excel, validasi otomatis, lalu latih model dan hitung produksi besok.</p>
-  </div>
-  <a href="{{ url_for('download_template') }}" class="inline-flex items-center gap-2 rounded-xl border border-gold/50 bg-gold/10 px-4 py-2.5 text-sm font-bold text-amber-900 transition hover:bg-gold/20">
-    <i data-lucide="download" class="h-4 w-4"></i> Unduh Template
-  </a>
-</div>
-
-<div class="grid gap-3 sm:grid-cols-3">
-  <div class="rounded-xl border p-3 {{ 'border-emerald-300 bg-emerald-50/70' if step1_done else 'border-slate-200 bg-white' }}">
-    <p class="text-[11px] font-bold uppercase tracking-wider {{ 'text-emerald-700' if step1_done else 'text-slate-500' }}">1. Data {{ 'Siap' if step1_done else 'Belum' }}</p>
-    <p class="mt-1 text-xs text-slate-600">{% if step1_done %}{{ ringkas.hari_operasional|default(status.hari_operasional, true)|default(0) }} hari tersimpan.{% else %}Unggah Excel penjualan.{% endif %}</p>
-  </div>
-  <div class="rounded-xl border p-3 {{ 'border-emerald-300 bg-emerald-50/70' if step2_done else ('border-amber-300 bg-amber-50/80' if step1_done else 'border-slate-200 bg-white') }}">
-    <p class="text-[11px] font-bold uppercase tracking-wider {{ 'text-emerald-700' if step2_done else ('text-amber-700' if step1_done else 'text-slate-500') }}">2. Model {{ 'Siap' if step2_done else 'Belum' }}</p>
-    <p class="mt-1 text-xs text-slate-600">{% if step2_done %}Siap memprediksi.{% elif step1_done %}Perlu dilatih.{% else %}Menunggu data.{% endif %}</p>
-    {% if step1_done and not step2_done %}
-    <form method="post" action="{{ url_for('latih_ulang') }}" class="mt-2"><button type="submit" class="rounded-lg bg-amber-500 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-amber-600" {% if training_status.status == 'running' %}disabled{% endif %}>Latih Model</button></form>
-    {% endif %}
-  </div>
-  <div class="rounded-xl border p-3 {{ 'border-emerald-300 bg-emerald-50/70' if step3_ready else 'border-slate-200 bg-white' }}">
-    <p class="text-[11px] font-bold uppercase tracking-wider {{ 'text-emerald-700' if step3_ready else 'text-slate-500' }}">3. Prediksi</p>
-    <p class="mt-1 text-xs text-slate-600">{% if step3_ready %}Siap hitung besok.{% else %}Selesaikan langkah 1-2.{% endif %}</p>
-    {% if step3_ready %}<a href="{{ url_for('prediksi') }}" class="mt-2 inline-flex rounded-lg bg-deepteal px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-tealbrand">Hitung Produksi</a>{% endif %}
-  </div>
-</div>
-
-{% if status %}
-  <section class="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-    <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-card">
-      <p class="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-500"><i data-lucide="calendar-range" class="h-3.5 w-3.5 text-tealbrand"></i> Rentang Tanggal</p>
-      <p class="mt-2 font-display text-sm font-extrabold text-slate-900">{{ ringkas.tanggal_mulai|tanggal_indo }}</p>
-      <p class="text-xs font-semibold text-slate-500">s.d. {{ ringkas.tanggal_akhir|tanggal_indo }}</p>
-    </div>
-    <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-card">
-      <p class="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-500"><i data-lucide="calendar-check-2" class="h-3.5 w-3.5 text-tealbrand"></i> Hari Operasional</p>
-      <p class="mt-2 font-display text-2xl font-extrabold text-slate-900">{{ ringkas.hari_operasional|default(0) }}</p>
-      <p class="text-xs font-semibold text-slate-500">hari tercatat</p>
-    </div>
-    <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-card">
-      <p class="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-500"><i data-lucide="chart-no-axes-column" class="h-3.5 w-3.5 text-tealbrand"></i> Total Penjualan</p>
-      <p class="mt-2 font-display text-xl font-extrabold text-slate-900">{{ ringkas.total_porsi|default(0)|angka }} porsi</p>
-      <p class="text-xs font-semibold text-slate-500">{{ ringkas.total_butir|default(0)|angka }} butir</p>
-    </div>
-    <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-card">
-      <p class="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-slate-500"><i data-lucide="triangle-alert" class="h-3.5 w-3.5 text-amber-600"></i> Hari Stok Habis</p>
-      <p class="mt-2 font-display text-2xl font-extrabold text-slate-900">{{ ringkas.hari_stok_habis|default(0) }}</p>
-      <p class="text-xs font-semibold text-amber-700">{{ ringkas.persentase_stok_habis|default(0)|angka }}% dari hari operasional</p>
-    </div>
-    <div class="sm:col-span-2 xl:col-span-4">
-      <a href="{{ url_for('prediksi') }}" class="inline-flex items-center gap-2 rounded-xl bg-deepteal px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-deepteal/20 transition hover:bg-tealbrand">
-        <i data-lucide="sparkles" class="h-4 w-4"></i> Lanjut ke Prediksi &amp; Rekomendasi AI
-      </a>
-    </div>
-  </section>
-{% endif %}
-
-
-
-<div class="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-  <div class="space-y-6">
-    <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-      <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
+<div class="space-y-6">
+    <section class="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <h2 class="font-display text-lg font-bold text-slate-900">Pilih Berkas Excel</h2>
-          <p class="mt-1 text-sm text-slate-500">Format <strong>.xlsx</strong>, maksimal 16 MB. Nama berkas dan ukuran ditampilkan sebelum unggah.</p>
+            <p class="text-xs font-bold uppercase tracking-[.22em] text-amber-400">Data operasional</p>
+            <h2 class="mt-2 font-display text-2xl font-extrabold text-white sm:text-3xl">Unggah &amp; validasi data</h2>
+            <p class="mt-2 max-w-2xl text-sm leading-6 text-slate-400">Mulai dengan rekap penjualan .xlsx. Catatan produksi bersifat opsional dan dapat digunakan untuk menandai hari stok habis.</p>
         </div>
-        <span class="rounded-lg bg-teal-50 px-3 py-1.5 text-xs font-bold text-tealbrand">Drag &amp; drop didukung</span>
-      </div>
-      <form id="uploadForm" method="post" enctype="multipart/form-data" class="space-y-4" data-label-asli="Validasi &amp; Simpan Data">
-        <label for="file" id="dropZone" class="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/80 px-6 py-10 text-center shadow-sm transition hover:border-tealbrand hover:bg-teal-50/50 focus-within:border-tealbrand focus-within:bg-teal-50/50">
-          <span class="grid h-12 w-12 place-items-center rounded-2xl bg-white text-tealbrand shadow-sm"><i data-lucide="file-spreadsheet" class="h-6 w-6"></i></span>
-          <span class="mt-4 font-display text-sm font-bold text-slate-900">Tarik berkas ke sini atau klik untuk memilih</span>
-          <span class="mt-1 text-xs text-slate-500">Hanya .xlsx · maksimal 16 MB</span>
-          <input class="sr-only" type="file" id="file" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required aria-describedby="fileHelp fileInfo">
-        </label>
-        <p id="fileInfo" class="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600">Belum ada berkas dipilih.</p>
-        <p id="fileHelp" class="text-xs text-slate-500">Berkas akan divalidasi sebelum disimpan sebagai dataset aktif.</p>
-
-        <fieldset class="rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
-          <legend class="px-1 text-xs font-bold uppercase tracking-wider text-slate-500">Mode Unggah</legend>
-          <div class="mt-2 grid gap-3 sm:grid-cols-2">
-            <label class="flex cursor-pointer gap-3 rounded-xl border border-slate-200 bg-white p-3 transition hover:border-tealbrand">
-              <input class="mt-0.5 h-4 w-4 accent-tealbrand" type="radio" name="upload_mode" value="append" {% if mode_default == 'append' %}checked{% endif %}>
-              <span>
-                <span class="block text-sm font-bold text-slate-900">Gabung dengan data aktif</span>
-                <span class="mt-1 block text-xs leading-relaxed text-slate-500">Bawaan saat dataset aktif tersedia. Tanggal yang sama diperbarui, riwayat lain tetap tersimpan.</span>
-              </span>
-            </label>
-            <label class="flex cursor-pointer gap-3 rounded-xl border border-slate-200 bg-white p-3 transition hover:border-tealbrand">
-              <input class="mt-0.5 h-4 w-4 accent-tealbrand" type="radio" name="upload_mode" value="replace" {% if mode_default == 'replace' %}checked{% endif %}>
-              <span>
-                <span class="block text-sm font-bold text-slate-900">Ganti seluruh data aktif</span>
-                <span class="mt-1 block text-xs leading-relaxed text-slate-500">Menimpa dataset aktif sepenuhnya dengan berkas ini.</span>
-              </span>
-            </label>
-          </div>
-        </fieldset>
-
-        <div class="flex flex-wrap gap-2">
-          <button id="submitUpload" type="submit" class="inline-flex items-center gap-2 rounded-xl bg-tealbrand px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-tealbrand/20 transition hover:bg-deepteal disabled:cursor-not-allowed disabled:opacity-70">
-            <i data-lucide="shield-check" class="h-4 w-4"></i> Unggah &amp; Validasi Data
-          </button>
-          <a href="{{ url_for('download_template') }}" class="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-slate-50">
-            <i data-lucide="download" class="h-4 w-4"></i> Unduh Template Excel Baku
-          </a>
-          <a href="{{ url_for('download_template_terisi') }}" class="inline-flex items-center gap-2 rounded-xl border border-gold/40 bg-gold/10 px-5 py-2.5 text-sm font-bold text-amber-900 transition hover:bg-gold/20">
-            <i data-lucide="file-spreadsheet" class="h-4 w-4"></i> Template Terisi Otomatis
-          </a>
-          <a href="{{ url_for('reset') }}" class="inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-5 py-2.5 text-sm font-bold text-rose-700 transition hover:bg-rose-100">
-            <i data-lucide="rotate-ccw" class="h-4 w-4"></i> Reset Data &amp; Model
-          </a>
-        </div>
-      </form>
+        <a href="{{ url_for('download_template') }}" class="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 px-4 py-3 text-sm font-bold text-zinc-950 shadow-gold transition hover:from-amber-300 hover:to-yellow-400">
+            <i data-lucide="download" class="h-4 w-4"></i> Unduh Template
+        </a>
     </section>
 
-    {% if hasil %}
-      {% if hasil.get('ok') %}
-        <section class="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 shadow-card">
-          <div class="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p class="flex items-center gap-2 font-display text-base font-bold text-emerald-900"><i data-lucide="circle-check-big" class="h-5 w-5"></i> Validasi Berhasil</p>
-              <p class="mt-1 text-sm text-emerald-800">{{ hasil.get('filename') or 'Berkas Excel' }} tersimpan sebagai dataset aktif.</p>
+    <section class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Status dataset">
+        <article class="panel rounded-2xl p-5"><p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Hari operasional</p><p id="kpi-hari" class="mt-3 font-display text-2xl font-extrabold text-amber-300">{{ dataset_stats.get("hari_operasional", "—") }}</p><p class="mt-1 text-xs text-slate-500">Dihitung dari dataset aktif</p></article>
+        <article class="panel rounded-2xl p-5"><p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Rentang tanggal</p><p id="kpi-rentang" class="mt-3 font-display text-xl font-extrabold text-amber-300">{{ dataset_stats.get("rentang_tanggal", "—") }}</p><p class="mt-1 text-xs text-slate-500">Periode dataset aktif</p></article>
+        <article class="panel rounded-2xl p-5"><p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Total porsi</p><p id="kpi-porsi" class="mt-3 font-display text-2xl font-extrabold text-amber-300">{{ dataset_stats.get("total_porsi", "—") }}</p><p class="mt-1 text-xs text-slate-500">Jumlah dalam satuan porsi</p></article>
+        <article class="panel rounded-2xl p-5"><p class="text-xs font-semibold uppercase tracking-wider text-slate-500">Hari stok habis</p><p id="kpi-stok-habis" class="mt-3 font-display text-2xl font-extrabold text-amber-300">{{ dataset_stats.get("hari_stok_habis", "—") }}</p><p class="mt-1 text-xs text-slate-500">Mengacu pada catatan Sisa</p></article>
+    </section>
+
+    <div class="grid gap-6 xl:grid-cols-[minmax(0,1.5fr)_minmax(18rem,.8fr)]">
+        <section class="panel rounded-3xl p-5 sm:p-7">
+            <div class="mb-5">
+                <h3 class="font-display text-lg font-bold text-white">Berkas Excel</h3>
+                <p class="mt-1 text-sm text-slate-400">Kolom Penjualan: Tanggal, Varian, Ukuran, Jumlah.</p>
             </div>
-            <span class="rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-emerald-700">Mode {{ hasil.get('mode_label') }}</span>
-          </div>
-          <dl class="mt-4 grid gap-2 text-sm sm:grid-cols-2">
-            <div class="rounded-xl bg-white/80 px-3 py-2"><dt class="text-xs font-semibold text-emerald-700">Baris terjual valid</dt><dd class="font-display font-extrabold text-emerald-950">{{ hasil.get('valid_rows', 0)|angka }}</dd></div>
-            <div class="rounded-xl bg-white/80 px-3 py-2"><dt class="text-xs font-semibold text-emerald-700">Duplikat digabung otomatis</dt><dd class="font-display font-extrabold text-emerald-950">{{ hasil.get('duplicates', 0)|angka }}</dd></div>
-            <div class="rounded-xl bg-white/80 px-3 py-2"><dt class="text-xs font-semibold text-emerald-700">Total hari operasional aktif</dt><dd class="font-display font-extrabold text-emerald-950">{{ hasil.get('total_hari', 0)|angka }}</dd></div>
-            <div class="rounded-xl bg-white/80 px-3 py-2"><dt class="text-xs font-semibold text-emerald-700">Mode unggah dipakai</dt><dd class="font-display font-extrabold text-emerald-950">{{ hasil.get('mode_label') }}</dd></div>
-            {% if hasil.get('mode') == 'append' %}
-              <div class="rounded-xl bg-white/80 px-3 py-2"><dt class="text-xs font-semibold text-emerald-700">Tanggal diperbarui</dt><dd class="font-display font-extrabold text-emerald-950">{{ hasil.get('tanggal_diperbarui', 0)|angka }}</dd></div>
-              <div class="rounded-xl bg-white/80 px-3 py-2"><dt class="text-xs font-semibold text-emerald-700">Tanggal ditambahkan</dt><dd class="font-display font-extrabold text-emerald-950">{{ hasil.get('tanggal_ditambahkan', 0)|angka }}</dd></div>
-            {% endif %}
-          </dl>
-          {% if hasil.get('cocok') %}
-            <p class="mt-3 rounded-xl bg-white/80 px-3 py-2 text-xs font-semibold text-emerald-800">{{ hasil.get('cocok') }} tanggal pada Riwayat Prediksi sudah dicocokkan dengan data aktif.</p>
-          {% endif %}
+            <form id="upload-form" action="{{ url_for('validasi_excel') }}" method="POST" enctype="multipart/form-data" class="space-y-5">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label for="excel-file" id="drop-zone" class="flex min-h-48 cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-amber-500/35 bg-zinc-950/70 px-5 py-8 text-center transition hover:border-amber-300/70 hover:bg-amber-500/[.04]">
+                    <span class="mb-3 grid h-12 w-12 place-items-center rounded-2xl border border-amber-400/20 bg-amber-400/10 text-amber-300"><i data-lucide="file-up" class="h-6 w-6"></i></span>
+                    <span class="font-semibold text-slate-100" id="file-name">Pilih atau seret file .xlsx ke sini</span>
+                    <span class="mt-2 text-xs text-slate-500">Format .xlsx saja</span>
+                    <input id="excel-file" type="file" name="file" accept=".xlsx" required="required" class="sr-only">
+                </label>
+
+                <p class="rounded-xl border border-amber-500/15 bg-amber-500/[.04] p-4 text-xs leading-5 text-slate-400">Jika valid, file akan menggantikan dataset aktif yang digunakan aplikasi. Simpan salinan sumber sebelum mengganti dataset.</p>
+
+                <button id="upload-submit" type="submit" class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 px-5 py-3 font-bold text-zinc-950 transition hover:from-amber-300 hover:to-yellow-400 disabled:cursor-wait disabled:opacity-60">
+                    <i data-lucide="scan-line" class="h-4 w-4"></i> Validasi Excel
+                </button>
+                <div id="upload-result" class="hidden rounded-xl border px-4 py-3 text-sm" role="status" aria-live="polite"></div>
+                <ul id="upload-warnings" class="hidden list-disc space-y-1 pl-5 text-xs text-amber-200"></ul>
+            </form>
         </section>
-      {% endif %}
 
-      {% if hasil.get('warnings') %}
-        <section class="rounded-2xl border border-amber-200 bg-amber-50 p-5 shadow-card">
-          <p class="flex items-center gap-2 font-display text-base font-bold text-amber-900"><i data-lucide="triangle-alert" class="h-5 w-5"></i> Peringatan Non-Blokir</p>
-          <p class="mt-1 text-sm text-amber-800">Data tetap disimpan. Periksa baris berikut bila perlu.</p>
-          <ul class="mt-3 space-y-2 text-sm text-amber-900">
-            {% for warning in hasil.get('warnings') %}<li class="rounded-xl bg-white/80 px-3 py-2">{{ warning }}</li>{% endfor %}
-          </ul>
-        </section>
-      {% endif %}
-
-      {% if not hasil.get('ok') and hasil.get('errors') %}
-        <section class="rounded-2xl border border-rose-200 bg-rose-50 p-5 shadow-card">
-          <p class="flex items-center gap-2 font-display text-base font-bold text-rose-900"><i data-lucide="circle-x" class="h-5 w-5"></i> Berkas Ditolak</p>
-          <p class="mt-1 text-sm text-rose-800">Perbaiki hal berikut lalu unggah kembali.</p>
-          <ul class="mt-3 space-y-2 text-sm text-rose-900">
-            {% for error in hasil.get('errors') %}<li class="rounded-xl bg-white/80 px-3 py-2">{{ error }}</li>{% endfor %}
-          </ul>
-        </section>
-      {% endif %}
-    {% endif %}
-
-    <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-      <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 class="font-display text-lg font-bold text-slate-900">Pratinjau 10 Baris Data Terakhir</h2>
-          <p class="mt-1 text-sm text-slate-500">Diambil dari transaksi terjual dengan Jumlah &gt; 0 pada dataset aktif.</p>
-        </div>
-        <span class="rounded-lg bg-teal-50 px-3 py-1.5 text-xs font-bold text-tealbrand">{{ daftar_preview|length }} baris</span>
-      </div>
-      {% if daftar_preview %}
-        <div class="overflow-x-auto">
-          <table class="w-full min-w-[640px] text-left text-sm">
-            <thead class="border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500">
-              <tr><th class="py-2 pr-3">Tanggal</th><th class="py-2 pr-3">Varian Baku</th><th class="py-2 pr-3">Ukuran Baku</th><th class="py-2 pr-3 text-right">Porsi</th><th class="py-2 pr-3 text-right">Butir</th><th class="py-2">Status Stok Hari Itu</th></tr>
-            </thead>
-            <tbody class="divide-y divide-slate-100">
-              {% for row in daftar_preview %}
-                <tr>
-                  <td class="py-2.5 pr-3 font-semibold text-slate-800">{{ row.tanggal|tanggal_indo }}</td>
-                  <td class="py-2.5 pr-3 text-slate-700">{{ row.varian }}</td>
-                  <td class="py-2.5 pr-3 text-slate-700">{{ row.ukuran }}</td>
-                  <td class="py-2.5 pr-3 text-right font-bold text-slate-800">{{ row.porsi|angka }}</td>
-                  <td class="py-2.5 pr-3 text-right font-bold text-slate-800">{{ row.butir|angka }}</td>
-                  <td class="py-2.5"><span class="rounded-lg px-2 py-1 text-xs font-bold {{ 'bg-rose-50 text-rose-700' if row.status_stok == 'Stok habis' else ('bg-emerald-50 text-emerald-700' if row.status_stok == 'Stok tersedia' else 'bg-slate-100 text-slate-600') }}">{{ row.status_stok }}</span></td>
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-      {% else %}
-        <p class="rounded-xl bg-slate-50 px-4 py-5 text-sm text-slate-500">Belum ada transaksi terjual yang dapat ditampilkan.</p>
-      {% endif %}
-    </section>
-
-    <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 class="font-display text-lg font-bold text-slate-900">Aturan Validasi Otomatis</h2>
-          <p class="mt-1 text-sm text-slate-500">Aplikasi memeriksa hal-hal berikut sebelum menyimpan data.</p>
-        </div>
-        <span class="rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">5 pemeriksaan aktif</span>
-      </div>
-      <div class="mt-5 grid gap-3 sm:grid-cols-2">
-        <div class="rounded-xl border border-slate-200 p-4">
-          <p class="flex items-center gap-2 text-sm font-bold text-slate-800"><i data-lucide="circle-check-big" class="h-4 w-4 text-tealbrand"></i> Kolom wajib</p>
-          <p class="mt-2 text-xs leading-relaxed text-slate-500">Sheet Penjualan: Tanggal, Varian, Ukuran, Jumlah. Sheet Produksi: Tanggal, Total, Sisa.</p>
-        </div>
-        <div class="rounded-xl border border-slate-200 p-4">
-          <p class="flex items-center gap-2 text-sm font-bold text-slate-800"><i data-lucide="circle-check-big" class="h-4 w-4 text-tealbrand"></i> Alias kolom otomatis</p>
-          <p class="mt-2 text-xs leading-relaxed text-slate-500">Nama kolom Tgl/Rasa/Size/Qty dikenali otomatis; varian dan ukuran seperti XL, Duo, Trio dinormalisasi.</p>
-        </div>
-        <div class="rounded-xl border border-slate-200 p-4">
-          <p class="flex items-center gap-2 text-sm font-bold text-slate-800"><i data-lucide="circle-check-big" class="h-4 w-4 text-tealbrand"></i> Konversi butir</p>
-          <p class="mt-2 text-xs leading-relaxed text-slate-500">M = 4, L = 6, XL = 8, Duo = 6, Trio = 8 butir per porsi.</p>
-        </div>
-        <div class="rounded-xl border border-slate-200 p-4">
-          <p class="flex items-center gap-2 text-sm font-bold text-slate-800"><i data-lucide="circle-check-big" class="h-4 w-4 text-tealbrand"></i> Rilis Dimsum Goreng</p>
-          <p class="mt-2 text-xs leading-relaxed text-slate-500">Dimsum Goreng baru dihitung mulai 3 April 2026.</p>
-        </div>
-        <div class="rounded-xl border border-slate-200 p-4 sm:col-span-2">
-          <p class="flex items-center gap-2 text-sm font-bold text-slate-800"><i data-lucide="circle-check-big" class="h-4 w-4 text-tealbrand"></i> Cek selisih Total - Sisa</p>
-          <p class="mt-2 text-xs leading-relaxed text-slate-500">Selisih produksi dikurangi sisa dibandingkan penjualan. Jika tidak sama, muncul peringatan; unggah tetap diterima. Contoh pada 2026-03-30: Total-Sisa 107 - 0 = 107 butir vs penjualan 106 butir, selisih +1 butir. Sisa kosong dibaca tidak diketahui, sisa nol atau negatif ditandai stok habis.</p>
-        </div>
-      </div>
-    </section>
-  </div>
-
-  <div class="space-y-6">
-    <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-      <div class="flex items-center justify-between gap-3">
-        <h2 class="font-display text-lg font-bold text-slate-900">Status Dataset Aktif</h2>
-        <span class="grid h-9 w-9 place-items-center rounded-xl bg-tealbrand/10 text-tealbrand"><i data-lucide="database" class="h-4 w-4"></i></span>
-      </div>
-      {% if status %}
-        <dl class="mt-5 grid grid-cols-2 gap-3 text-sm">
-          <div class="rounded-xl bg-slate-50 p-3"><dt class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Hari operasional</dt><dd class="mt-1 font-display text-xl font-extrabold text-slate-900">{{ status.hari_operasional|default(0) }}</dd></div>
-          <div class="rounded-xl bg-slate-50 p-3"><dt class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Hari stok habis</dt><dd class="mt-1 font-display text-xl font-extrabold text-slate-900">{{ status.hari_stok_habis|default(0) }}</dd></div>
-          <div class="col-span-2 rounded-xl bg-slate-50 p-3"><dt class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Rentang data</dt><dd class="mt-1 font-semibold text-slate-800">{{ status.tanggal_mulai|tanggal_indo }} — {{ status.tanggal_akhir|tanggal_indo }}</dd></div>
-          <div class="rounded-xl bg-slate-50 p-3"><dt class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Total penjualan</dt><dd class="mt-1 font-bold text-slate-900">{{ status.total_butir|angka }} butir</dd></div>
-          <div class="rounded-xl bg-slate-50 p-3"><dt class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Kombinasi produk</dt><dd class="mt-1 font-bold text-slate-900">{{ status.jumlah_kombinasi|default(0) }}</dd></div>
-        </dl>
-        <p class="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-800">Dataset aktif siap dipakai untuk prediksi satu hari ke depan.</p>
-      {% else %}
-        <p class="mt-5 rounded-xl bg-slate-50 px-4 py-5 text-sm text-slate-500">Belum ada dataset aktif. Unggah berkas Excel untuk memulai.</p>
-      {% endif %}
-    </section>
-
-    <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 class="font-display text-lg font-bold text-slate-900">Panduan Format &amp; Alias Otomatis</h2>
-          <p class="mt-1 text-sm text-slate-500">Gunakan nama kolom baku atau alias berikut.</p>
-        </div>
-        <span class="rounded-lg bg-teal-50 px-3 py-1.5 text-xs font-bold text-tealbrand">4 kolom wajib</span>
-      </div>
-      <div class="mt-4 space-y-3 text-sm text-slate-600">
-        <div class="rounded-xl border border-slate-200 p-3">
-          <p class="font-bold text-slate-800">Kolom wajib sheet Penjualan</p>
-          <p class="mt-1 text-xs leading-relaxed">Tanggal/Tgl &middot; Varian/Menu &middot; Ukuran/Size &middot; Jumlah/Terjual</p>
-        </div>
-        <div class="rounded-xl border border-slate-200 p-3">
-          <p class="font-bold text-slate-800">Alias varian</p>
-          <p class="mt-1 text-xs leading-relaxed">ori → Original &middot; nori → Mentai Nori &middot; keju → Mentai Cheese &middot; bbq → Spicy BBQ &middot; mix → Mix &middot; goreng → Dimsum Goreng</p>
-        </div>
-        <div class="rounded-xl border border-slate-200 p-3">
-          <p class="font-bold text-slate-800">Konversi ukuran ke butir</p>
-          <p class="mt-1 text-xs leading-relaxed">M = 4 &middot; L = 6 &middot; XL = 8 &middot; Duo = 6 &middot; Trio = 8</p>
-        </div>
-        <div class="rounded-xl border border-slate-200 p-3">
-          <p class="font-bold text-slate-800">Penolakan umum</p>
-          <p class="mt-1 text-xs leading-relaxed">Berkas kosong, bukan .xlsx, kolom wajib hilang, tanggal tidak valid, Jumlah negatif atau bukan angka, serta varian/ukuran di luar daftar resmi.</p>
-        </div>
-      </div>
-    </section>
-
-    <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-      <h2 class="font-display text-base font-bold text-slate-900">Setelah data tersimpan</h2>
-      <ol class="mt-4 space-y-3 text-sm text-slate-600">
-        <li class="flex gap-3"><span class="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-tealbrand/10 text-[11px] font-bold text-tealbrand">1</span> Buka <strong>Latih Model</strong> untuk memperbarui ketiga model AI.</li>
-        <li class="flex gap-3"><span class="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-tealbrand/10 text-[11px] font-bold text-tealbrand">2</span> Buka menu <strong>Prediksi</strong> untuk menghitung rencana adonan.</li>
-        <li class="flex gap-3"><span class="grid h-6 w-6 shrink-0 place-items-center rounded-lg bg-tealbrand/10 text-[11px] font-bold text-tealbrand">3</span> Buka <strong>Ringkasan</strong> atau <strong>Evaluasi</strong> untuk melihat hasilnya.</li>
-      </ol>
-    </section>
-  </div>
+        <aside class="space-y-4">
+            <section class="panel rounded-3xl p-5">
+                <h3 class="font-display text-base font-bold text-white">Format yang diterima</h3>
+                <ul class="mt-4 space-y-3 text-sm leading-6 text-slate-300">
+                    <li class="flex gap-3"><span class="text-amber-300">01</span><span>Sheet <strong>Penjualan</strong> berisi Tanggal, Varian, Ukuran, dan Jumlah dalam porsi.</span></li>
+                    <li class="flex gap-3"><span class="text-amber-300">02</span><span>Sheet <strong>Produksi</strong> opsional: Tanggal, Total, dan Sisa dalam butir.</span></li>
+                    <li class="flex gap-3"><span class="text-amber-300">03</span><span>Hari dengan stok habis dapat menjadi batas bawah permintaan.</span></li>
+                </ul>
+            </section>
+            <section class="panel rounded-3xl p-5">
+                <h3 class="font-display text-base font-bold text-white">Berkas dataset</h3>
+                <p class="mt-2 text-sm leading-6 text-slate-400">Unduh data aktif bila tersedia untuk disimpan atau ditinjau kembali.</p>
+                <a href="{{ url_for('export_active') }}" class="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-amber-400/30 px-4 py-3 text-sm font-semibold text-amber-200 transition hover:bg-amber-400/10">
+                    <i data-lucide="sheet" class="h-4 w-4"></i> Ekspor Data Aktif
+                </a>
+            </section>
+        </aside>
+    </div>
 </div>
-{% endblock %}
-{% block scripts %}
 <script>
-  (function () {
-    var form = document.getElementById('uploadForm');
-    var input = document.getElementById('file');
-    var zone = document.getElementById('dropZone');
-    var info = document.getElementById('fileInfo');
-    var button = document.getElementById('submitUpload');
-    var submitted = false;
+    (() => {
+        const form = document.getElementById("upload-form");
+        const input = document.getElementById("excel-file");
+        const fileName = document.getElementById("file-name");
+        const resultBox = document.getElementById("upload-result");
+        const warningList = document.getElementById("upload-warnings");
+        const submitButton = document.getElementById("upload-submit");
+        const dropZone = document.getElementById("drop-zone");
 
-    function formatBytes(bytes) {
-      if (bytes === null || bytes === undefined) return '';
-      if (bytes < 1024) return bytes + ' B';
-      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1).replace('.', ',') + ' KB';
-      return (bytes / (1024 * 1024)).toFixed(2).replace('.', ',') + ' MB';
-    }
-
-    function updateFileInfo(files) {
-      if (!info) return;
-      var file = files && files[0];
-      if (!file) {
-        info.textContent = 'Belum ada berkas dipilih.';
-        return;
-      }
-      var status = file.name.toLowerCase().endsWith('.xlsx') ? 'siap divalidasi' : 'hanya .xlsx yang diterima';
-      info.textContent = file.name + ' · ' + formatBytes(file.size) + ' · ' + status;
-    }
-
-    if (input) {
-      input.addEventListener('change', function () {
-        updateFileInfo(input.files);
-      });
-    }
-
-    if (input && zone) {
-      ['dragenter', 'dragover'].forEach(function (eventName) {
-        zone.addEventListener(eventName, function (event) {
-          event.preventDefault();
-          zone.classList.add('border-tealbrand', 'bg-teal-50', 'shadow-card');
+        input.addEventListener("change", () => {
+            fileName.textContent = input.files.length ? input.files[0].name : "Pilih atau seret file .xlsx ke sini";
         });
-      });
-      ['dragleave', 'drop'].forEach(function (eventName) {
-        zone.addEventListener(eventName, function (event) {
-          event.preventDefault();
-          zone.classList.remove('border-tealbrand', 'bg-teal-50', 'shadow-card');
+        ["dragenter", "dragover"].forEach(eventName => dropZone.addEventListener(eventName, event => {
+            event.preventDefault();
+            dropZone.classList.add("border-amber-300", "bg-amber-500/10");
+        }));
+        ["dragleave", "drop"].forEach(eventName => dropZone.addEventListener(eventName, event => {
+            event.preventDefault();
+            dropZone.classList.remove("border-amber-300", "bg-amber-500/10");
+        }));
+        dropZone.addEventListener("drop", event => {
+            if (event.dataTransfer.files.length) {
+                input.files = event.dataTransfer.files;
+                fileName.textContent = input.files[0].name;
+            }
         });
-      });
-      zone.addEventListener('drop', function (event) {
-        if (event.dataTransfer && event.dataTransfer.files.length) {
-          input.files = event.dataTransfer.files;
-          updateFileInfo(input.files);
-        }
-      });
-    }
-
-    if (form && button) {
-      form.addEventListener('submit', function (event) {
-        if (submitted) {
-          event.preventDefault();
-          return;
-        }
-        submitted = true;
-        button.disabled = true;
-        button.setAttribute('aria-busy', 'true');
-        button.textContent = 'Memproses & memvalidasi...';
-      });
-    }
-  })();
+        form.addEventListener("submit", async event => {
+            event.preventDefault();
+            resultBox.classList.remove("hidden", "border-rose-500/30", "bg-rose-500/10", "text-rose-300");
+            resultBox.classList.add("border-amber-500/30", "bg-amber-500/10", "text-amber-200");
+            resultBox.textContent = "Memvalidasi berkas...";
+            warningList.replaceChildren();
+            warningList.classList.add("hidden");
+            submitButton.disabled = true;
+            try {
+                const response = await fetch(form.action, { method: "POST", body: new FormData(form) });
+                const payload = await response.json();
+                if (!response.ok || payload.error) throw new Error(payload.error || "Validasi gagal.");
+                const backupNotice = payload.backup_file
+                    ? ` Backup lama: data/backups/${payload.backup_file}`
+                    : "";
+                resultBox.textContent = payload.data_ready
+                    ? `Dataset aktif diperbarui.${backupNotice}`
+                    : (payload.panel_stats?.pesan || "Data belum siap setelah validasi.");
+                const stats = payload.panel_stats || {};
+                document.getElementById("kpi-hari").textContent = stats.hari_operasional ?? "—";
+                document.getElementById("kpi-rentang").textContent = stats.rentang_tanggal ?? "—";
+                document.getElementById("kpi-porsi").textContent = stats.total_porsi ?? "—";
+                document.getElementById("kpi-stok-habis").textContent = stats.hari_stok_habis ?? "—";
+                const warnings = Array.isArray(payload.warnings) ? payload.warnings : [];
+                warnings.forEach(warning => {
+                    const item = document.createElement("li");
+                    item.textContent = warning;
+                    warningList.appendChild(item);
+                });
+                warningList.classList.toggle("hidden", warnings.length === 0);
+            } catch (error) {
+                resultBox.classList.remove("border-amber-500/30", "bg-amber-500/10", "text-amber-200");
+                resultBox.classList.add("border-rose-500/30", "bg-rose-500/10", "text-rose-300");
+                resultBox.textContent = error.message || "Validasi gagal.";
+            } finally {
+                submitButton.disabled = false;
+            }
+        });
+    })();
 </script>
 {% endblock %}

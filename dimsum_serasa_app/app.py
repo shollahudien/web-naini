@@ -1,990 +1,857 @@
-"""Aplikasi web Flask Sistem Prediksi Penjualan Dimsum Serasa."""
-
-from __future__ import annotations
-
-import io
-import json
+from datetime import timedelta
+from flask import Flask, jsonify, redirect, render_template, request, send_file, session, url_for
+import hmac
 import os
+import secrets
 import shutil
+import tempfile
 import threading
-import time
 import uuid
-from datetime import date
-from pathlib import Path
-
+from urllib.parse import urlsplit
 import pandas as pd
-from flask import (
-    Flask,
-    flash,
-    jsonify,
-    redirect,
-    render_template,
-    request,
-    send_file,
-    session,
-    url_for,
-)
-from werkzeug.exceptions import RequestEntityTooLarge
-from werkzeug.utils import secure_filename
-
-from core.config import (
-    ACTIVE_DATASET_PATH,
-    COL_DATE,
-    COL_JUMLAH,
-    DATA_DIR,
-    FORECAST_HISTORY_PATH,
-    DEFAULT_SERVICE_LEVEL,
-    EVAL_METRICS_FILE,
-    FEATURE_LABELS,
-    FORECAST_PERIODS,
-    MODEL_FILES,
-    MODELS_DIR,
-    QUANTILES_FILE,
-    SERVICE_LEVELS,
-    service_key,
-)
+from werkzeug.security import check_password_hash
 from core.preprocessing import (
-    ValidationError,
-    build_filled_template_workbook,
-    build_template_workbook,
-    dataset_metrics,
-    get_dataset_status,
-    load_active_dataset,
-    merge_active_panels,
-    next_operational_date,
-    recent_transactions,
-    save_active_dataset,
-    summary_by_variant,
-    validate_workbook_detailed,
+    backup_active_dataset,
+    baca_dan_validasi_excel,
+    delete_manual_day,
+    unduh_template,
+    export_active_excel,
 )
-from core.forecast_tracker import (
-    match_forecast_history,
-    record_forecast_range,
-    summarize_forecast_history,
+from core.config import (
+    VARIAN_TO_CODE,
+    UKURAN_TO_CODE,
+    PCS_PER_PORSI,
+    DATA_PATH,
+    ACTIVE_DATASET_PATH,
+    FEATURE_VERSION,
+    MAX_UPLOAD_SIZE_BYTES,
+    MODELS_DIR,
 )
-from core.recommender import (
-    ModelNotAvailableError,
-    build_scenarios,
-    feature_importance_insight,
-    load_artifacts,
-    predict_next,
-    predict_range,
-    variant_strategies,
-)
-from train_export_colab import main as train_model
-from train_export_colab import retrain_from_panel as train_model_from_panel
+import json
 
 app = Flask(__name__)
-app.config["SECRET_KEY"] = os.environ.get("DIMSUM_SECRET_KEY", "dimsum-serasa-dev-key")
-app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
+APP_ENV = os.environ.get("APP_ENV", "development").strip().lower()
+SECRET_KEY = os.environ.get("FLASK_SECRET_KEY")
+if not SECRET_KEY:
+    if APP_ENV == "production":
+        raise RuntimeError("FLASK_SECRET_KEY wajib diatur saat APP_ENV=production.")
+    SECRET_KEY = secrets.token_urlsafe(32)
 
-MONTH_NAMES = (
-    "Januari",
-    "Februari",
-    "Maret",
-    "April",
-    "Mei",
-    "Juni",
-    "Juli",
-    "Agustus",
-    "September",
-    "Oktober",
-    "November",
-    "Desember",
+ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "")
+ADMIN_PASSWORD_HASH = os.environ.get("ADMIN_PASSWORD_HASH", "")
+if not ADMIN_USERNAME or not ADMIN_PASSWORD_HASH:
+    raise RuntimeError("ADMIN_USERNAME dan ADMIN_PASSWORD_HASH wajib diatur.")
+
+app.secret_key = SECRET_KEY
+app.config.update(
+    MAX_CONTENT_LENGTH=MAX_UPLOAD_SIZE_BYTES + 1024 * 1024,
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=APP_ENV == "production",
+)
+TRAINING_LOCK = threading.Lock()
+TRAINING_STATE = {
+    "running": False,
+    "progress_percent": 0,
+    "message": "Belum ada proses pelatihan.",
+    "error": None,
+}
+TRAINING_ARTIFACTS = (
+    "rf_menu_ukuran.joblib",
+    "rf_varian.joblib",
+    "rf_adonan.joblib",
+    "quantiles.json",
+    "eval_metrics.json",
+    "training_metadata.json",
 )
 
-
-def load_eval_metrics() -> dict:
-    path = MODELS_DIR / EVAL_METRICS_FILE
-    try:
-        with path.open("r", encoding="utf-8") as handle:
-            payload = json.load(handle)
-    except (OSError, json.JSONDecodeError):
-        return {}
-    return payload if isinstance(payload, dict) else {}
+# Pastikan direktori ada
+os.makedirs(DATA_PATH, exist_ok=True)
+os.makedirs(MODELS_DIR, exist_ok=True)
+os.makedirs(os.path.join(app.root_path, "templates"), exist_ok=True)
 
 
-def get_model_freshness(status: dict | None, metrics: dict) -> dict:
-    if not metrics:
-        return {"label": "belum ada", "segar": False}
-    generated = str(metrics.get("generated_at", ""))[:10]
-    last_data = str(status.get("tanggal_akhir", ""))[:10] if status else ""
-    if generated and last_data and generated < last_data:
-        return {"label": "perlu latih ulang", "segar": False}
-    return {"label": "segar", "segar": True}
+def csrf_token():
+    token = session.get("csrf_token")
+    if token is None:
+        token = secrets.token_urlsafe(32)
+        session["csrf_token"] = token
+    return token
 
 
-def active_dataset_or_none() -> pd.DataFrame | None:
-    try:
-        return load_active_dataset()
-    except ValidationError:
+app.jinja_env.globals["csrf_token"] = csrf_token
+
+
+@app.before_request
+def require_admin_and_csrf():
+    if request.endpoint not in {"login", "static"} and not session.get("admin_authenticated"):
+        if request.method != "GET" or request.endpoint == "status_latih":
+            return jsonify({"error": "Login admin diperlukan."}), 401
+        return redirect(url_for("login", next=request.full_path))
+
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        expected = session.get("csrf_token")
+        supplied = request.form.get("csrf_token") or request.headers.get("X-CSRF-Token")
+        if (
+            not isinstance(expected, str)
+            or not isinstance(supplied, str)
+            or not hmac.compare_digest(expected, supplied)
+        ):
+            return jsonify({"error": "Token keamanan tidak valid. Muat ulang halaman."}), 403
+
+
+def _safe_local_redirect(target):
+    if not target or not target.startswith("/") or target.startswith("//") or "\\" in target:
         return None
-
-
-def normalize_upload_mode(value: str | None) -> str:
-    return "replace" if str(value or "").strip().lower() == "replace" else "append"
-
-
-def store_upload_result(ok: bool, errors: list[str], warnings: list[str], mode: str, **extra):
-    payload = {
-        "ok": bool(ok),
-        "errors": list(dict.fromkeys(errors)),
-        "warnings": list(dict.fromkeys(warnings)),
-        "mode": mode,
-        "mode_label": "Gabung" if mode == "append" else "Ganti",
-    }
-    payload.update(extra)
-    session["upload_result"] = payload
-
-
-def to_template_records(value: object) -> object:
-    if isinstance(value, pd.DataFrame):
-        return value.to_dict("records")
-    if isinstance(value, dict):
-        return {key: to_template_records(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [to_template_records(item) for item in value]
-    return value
-
-
-def reset_targets() -> list[Path]:
-    artifacts = [*MODEL_FILES.values(), QUANTILES_FILE, EVAL_METRICS_FILE]
-    return [
-        ACTIVE_DATASET_PATH,
-        FORECAST_HISTORY_PATH,
-        *(MODELS_DIR / name for name in artifacts),
-    ]
-
-
-MODEL_ARCHIVE_DIR = MODELS_DIR / "archive"
-DATA_SNAPSHOT_DIR = DATA_DIR / "snapshots"
-MAX_ARCHIVES = 20
-MAX_SNAPSHOTS = 30
-AUTO_RETRAIN_NEW_DAYS = 1
-DRIFT_ABS_THRESHOLD = 40.0
-
-
-def _safe_float(value: object, default: float = 0.0) -> float:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return default
-    return number if pd.notna(number) else default
-
-
-def snapshot_active_dataset(reason: str = "upload") -> Path | None:
-    if not ACTIVE_DATASET_PATH.exists():
+    parsed = urlsplit(target)
+    if parsed.scheme or parsed.netloc:
         return None
-    DATA_SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    target = DATA_SNAPSHOT_DIR / f"dataset_{stamp}_{reason}_{uuid.uuid4().hex[:6]}.parquet"
-    shutil.copy2(ACTIVE_DATASET_PATH, target)
-    snapshots = sorted(DATA_SNAPSHOT_DIR.glob("dataset_*.parquet"), key=lambda p: p.stat().st_mtime, reverse=True)
-    for old in snapshots[MAX_SNAPSHOTS:]:
-        old.unlink(missing_ok=True)
     return target
 
 
-def archive_current_model_artifacts(reason: str = "pre_retrain") -> Path | None:
-    existing = [MODELS_DIR / name for name in TRAINING_ARTIFACTS if (MODELS_DIR / name).exists()]
-    if not existing:
-        return None
-    MODEL_ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    archive_dir = MODEL_ARCHIVE_DIR / f"{stamp}_{reason}_{uuid.uuid4().hex[:6]}"
-    archive_dir.mkdir(parents=True, exist_ok=False)
-    manifest: dict[str, object] = {
-        "archived_at": pd.Timestamp.now().isoformat(timespec="seconds"),
-        "reason": reason,
-        "files": [],
-    }
-    for path in existing:
-        shutil.copy2(path, archive_dir / path.name)
-        manifest["files"].append({"name": path.name, "size": path.stat().st_size})
-    metrics = load_eval_metrics()
-    if metrics:
-        manifest["generated_at"] = metrics.get("generated_at")
-        manifest["rmse_adonan_holdout"] = (
-            metrics.get("level", {}).get("adonan", {}).get("hold_out", {}).get("RMSE")
-        )
-    with (archive_dir / "manifest.json").open("w", encoding="utf-8") as handle:
-        json.dump(manifest, handle, indent=2, ensure_ascii=False)
-    archives = sorted([p for p in MODEL_ARCHIVE_DIR.iterdir() if p.is_dir()], reverse=True)
-    for old in archives[MAX_ARCHIVES:]:
-        shutil.rmtree(old, ignore_errors=True)
-    return archive_dir
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    next_url = request.values.get("next", "")
+    if request.method == "POST":
+        username = request.form.get("username", "")
+        password = request.form.get("password", "")
+        username_valid = hmac.compare_digest(username, ADMIN_USERNAME)
+        password_valid = check_password_hash(ADMIN_PASSWORD_HASH, password)
+        if not (username_valid and password_valid):
+            return (
+                render_template(
+                    "login.html",
+                    next_url=next_url,
+                    error="Nama pengguna atau kata sandi tidak valid.",
+                ),
+                401,
+            )
+
+        session.clear()
+        session.permanent = True
+        session["admin_authenticated"] = True
+        return redirect(_safe_local_redirect(next_url) or url_for("index"))
+
+    if session.get("admin_authenticated"):
+        return redirect(_safe_local_redirect(next_url) or url_for("index"))
+    return render_template("login.html", next_url=next_url, error=None)
 
 
-def evaluate_candidate_artifacts(staging: Path) -> dict:
-    current = load_eval_metrics()
-    candidate_path = staging / EVAL_METRICS_FILE
-    try:
-        with candidate_path.open("r", encoding="utf-8") as handle:
-            candidate = json.load(handle)
-    except (OSError, json.JSONDecodeError):
-        return {"accepted": True, "reason": "Metrik kandidat tidak terbaca; publish diteruskan."}
-    cur_rmse = _safe_float(
-        current.get("level", {}).get("adonan", {}).get("hold_out", {}).get("RMSE"), float("nan")
+@app.route("/logout", methods=["POST"])
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
+@app.errorhandler(413)
+def request_too_large(error):
+    return (
+        jsonify({"error": f"Permintaan terlalu besar: {error.description}"}),
+        413,
     )
-    new_rmse = _safe_float(
-        candidate.get("level", {}).get("adonan", {}).get("hold_out", {}).get("RMSE"), float("nan")
-    )
-    if pd.isna(cur_rmse) or pd.isna(new_rmse):
-        return {"accepted": True, "reason": "Tidak ada metrik pembanding; kandidat diterima.", "candidate_rmse": new_rmse}
-    limit = max(cur_rmse * 1.15, cur_rmse + 5.0)
-    accepted = new_rmse <= limit
-    reason = (
-        f"RMSE hold-out adonan kandidat {new_rmse:.4f} <= batas {limit:.4f} (aktif {cur_rmse:.4f})."
-        if accepted
-        else f"RMSE hold-out adonan kandidat {new_rmse:.4f} melebihi batas {limit:.4f} (aktif {cur_rmse:.4f}); model lama dipertahankan."
-    )
-    return {"accepted": accepted, "reason": reason, "current_rmse": cur_rmse, "candidate_rmse": new_rmse}
 
 
-def get_drift_status(panel: pd.DataFrame | None) -> dict:
-    rows = match_forecast_history(panel) if panel is not None else []
-    matched = [r for r in rows if r.get("aktual_butir") is not None and r.get("selisih_butir") is not None]
-    recent = matched[-14:]
-    if not recent:
-        return {"level": "unknown", "message": "Belum ada riwayat prediksi yang tercocok dengan aktual.", "matched": 0}
-    mae = sum(abs(_safe_float(r.get("selisih_butir"))) for r in recent) / len(recent)
-    high = mae >= DRIFT_ABS_THRESHOLD
+def dataset_statistics(panel):
+    if panel.empty:
+        return {"pesan": "Data kosong setelah validasi"}
+
+    daily_stockouts = panel.groupby("Tanggal")["stok_habis"].first()
+    variant_totals = panel.groupby("Varian")["Jumlah_Butir"].sum()
     return {
-        "level": "warning" if high else "ok",
-        "message": (
-            f"Rata-rata selisih absolut {mae:.1f} butir pada {len(recent)} prediksi tercocok terakhir; pertimbangkan latih ulang."
-            if high
-            else f"Rata-rata selisih absolut {mae:.1f} butir pada {len(recent)} prediksi tercocok terakhir."
-        ),
-        "matched": len(recent),
-        "mae": round(mae, 2),
+        "hari_operasional": int(panel["Tanggal"].nunique()),
+        "rentang_tanggal": f"{panel['Tanggal'].min():%Y-%m-%d} – {panel['Tanggal'].max():%Y-%m-%d}",
+        "kombinasi": panel.groupby(["Varian", "Ukuran"]).ngroups,
+        "total_porsi": int(panel["Jumlah"].sum()),
+        "total_butir": int(panel["Jumlah_Butir"].sum()),
+        "hari_stok_habis": int((daily_stockouts == 1).sum()),
+        "varian_terlaris": variant_totals.idxmax(),
+        "varian_terendah": variant_totals.idxmin(),
     }
 
 
-def get_auto_retrain_status(status: dict | None, metrics: dict, drift: dict) -> dict:
-    if not status:
-        return {"needed": False, "reason": "Belum ada dataset aktif.", "new_days": 0}
-    generated = str(metrics.get("generated_at", ""))[:10] if metrics else ""
-    last_data = str(status.get("tanggal_akhir", ""))[:10]
-    new_days = 0
-    if generated and last_data and last_data > generated:
+@app.route("/")
+def index():
+    panel_stats = {}
+    if os.path.exists(ACTIVE_DATASET_PATH):
+        panel_stats = dataset_statistics(pd.read_parquet(ACTIVE_DATASET_PATH))
+    return render_template("upload.html", dataset_stats=panel_stats)
+
+
+@app.route("/unduh-template", methods=["GET"])
+def download_template():
+    """Endpoint menghasilkan template .xlsx 2 sheet (Penjualan & Produksi)."""
+    try:
+        filepath = unduh_template()
+        return send_file(filepath, as_attachment=True, download_name="template_dimsum_serasa.xlsx")
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/ekspor-data-aktif", methods=["GET"])
+def export_active():
+    """Endpoint mengunduh dataset aktif ke .xlsx."""
+    try:
+        path = export_active_excel()
+        if path and os.path.exists(path):
+            return send_file(path, as_attachment=True, download_name="active_dataset.xlsx")
+        return jsonify({"error": "Data belum ada. Unggah file Excel terlebih dahulu."}), 404
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/validasi", methods=["POST"])
+def validasi_excel():
+    """Endpoint validasi file Excel unggah."""
+    if "file" not in request.files:
+        return jsonify({"error": "No file part"}), 400
+
+    file = request.files["file"]
+    filename = file.filename
+    if not filename:
+        return jsonify({"error": "No selected file"}), 400
+
+    if filename.lower().endswith(".xlsx"):
+        # Simpan ke tmp
+        with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
+            file.save(tmp.name)
+            tmp_path = tmp.name
+
         try:
-            dates = pd.date_range(start=generated, end=last_data, freq="D")
-            new_days = max(0, len(dates) - 1)
-        except Exception:
-            new_days = 1
-    elif not generated:
-        new_days = int(status.get("hari_operasional", 0))
-    needed = new_days >= AUTO_RETRAIN_NEW_DAYS or drift.get("level") == "warning" or not metrics
-    if not metrics:
-        reason = "Model belum dilatih."
-    elif drift.get("level") == "warning":
-        reason = drift["message"]
-    elif new_days >= AUTO_RETRAIN_NEW_DAYS:
-        reason = f"Ada {new_days} hari data baru sejak pelatihan terakhir; disarankan latih ulang."
+            panel, warnings = baca_dan_validasi_excel(tmp_path)
+
+            if panel.empty:
+                error_message = next(
+                    (message for message in warnings if message.startswith("❌")),
+                    "Tidak ada baris penjualan valid setelah validasi.",
+                )
+                return (
+                    jsonify(
+                        {
+                            "success": False,
+                            "error": error_message,
+                            "warnings": warnings,
+                            "data_ready": False,
+                        }
+                    ),
+                    422,
+                )
+
+            # Simpan panel ke parquet untuk digunakan oleh training & prediksi
+            backup_path = None
+            if not panel.empty:
+                os.makedirs(os.path.dirname(ACTIVE_DATASET_PATH) or ".", exist_ok=True)
+                staged_path = None
+                try:
+                    with tempfile.NamedTemporaryFile(
+                        suffix=".parquet",
+                        dir=os.path.dirname(ACTIVE_DATASET_PATH) or ".",
+                        delete=False,
+                    ) as staged_file:
+                        staged_path = staged_file.name
+                    panel.to_parquet(staged_path, index=False)
+                    backup_path = backup_active_dataset()
+                    os.replace(staged_path, ACTIVE_DATASET_PATH)
+                finally:
+                    if staged_path and os.path.exists(staged_path):
+                        os.unlink(staged_path)
+
+            # Hitung statistik untuk response
+            stats = dataset_statistics(panel)
+
+            return jsonify(
+                {
+                    "success": True,
+                    "panel_stats": stats,
+                    "warnings": warnings,
+                    "data_ready": not panel.empty,
+                    "backup_file": os.path.basename(backup_path) if backup_path else None,
+                }
+            )
+        except Exception as e:
+            return jsonify({"error": f"Error processing file: {str(e)}"}), 500
+        finally:
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
     else:
-        reason = "Model masih segar terhadap data aktif."
-    return {"needed": needed, "reason": reason, "new_days": new_days}
+        return jsonify({"error": "File harus berformat .xlsx"}), 400
 
 
-TRAINING_ARTIFACTS = [*MODEL_FILES.values(), QUANTILES_FILE, EVAL_METRICS_FILE]
-training_control_lock = threading.Lock()
-training_state_lock = threading.Lock()
-training_state = {
-    "status": "idle",
-    "detail": "Model siap digunakan.",
-    "started": "-",
-    "finished": "-",
-    "durasi": "-",
-    "error": None,
-    "archive": None,
-    "gate": None,
-}
-
-
-def get_training_state() -> dict:
-    with training_state_lock:
-        return dict(training_state)
-
-
-def set_training_state(**changes: object) -> None:
-    with training_state_lock:
-        training_state.update(changes)
-
-
-def publish_training_artifacts(staging: Path) -> None:
-    MODELS_DIR.mkdir(parents=True, exist_ok=True)
-    for filename in TRAINING_ARTIFACTS:
-        source = staging / filename
-        if not source.exists():
-            raise RuntimeError(f"Artefak {filename} tidak dihasilkan pelatihan.")
-        os.replace(source, MODELS_DIR / filename)
-
-
-def run_training_job(staging: Path) -> None:
-    started = time.time()
-    set_training_state(
-        status="running",
-        detail="Melatih 3 model Random Forest dan menghitung evaluasi...",
-        started=time.strftime("%H:%M:%S"),
-        finished="-",
-        durasi="-",
-        error=None,
-        archive=None,
-        gate=None,
-    )
-    try:
-        train_model(["--outdir", str(staging)])
-        gate = evaluate_candidate_artifacts(staging)
-        set_training_state(gate=gate["reason"])
-        if not gate.get("accepted"):
-            set_training_state(
-                status="warning",
-                detail="Kandidat model ditolak oleh gate evaluasi. Model lama dipertahankan.",
-                finished=time.strftime("%H:%M:%S"),
-                durasi=f"{time.time() - started:.0f} detik",
-            )
-            return
-        archive = archive_current_model_artifacts("pre_retrain")
-        set_training_state(detail="Memasang artefak model terbaru...", archive=str(archive) if archive else None)
-        publish_training_artifacts(staging)
-        load_artifacts()
-        set_training_state(
-            status="success",
-            detail=f"Pelatihan selesai. {gate['reason']}",
-            finished=time.strftime("%H:%M:%S"),
-            durasi=f"{time.time() - started:.0f} detik",
-        )
-    except (Exception, SystemExit) as exc:
-        set_training_state(
-            status="error",
-            detail="Pelatihan gagal. Periksa pesan di bawah ini.",
-            finished=time.strftime("%H:%M:%S"),
-            durasi=f"{time.time() - started:.0f} detik",
-            error=str(exc),
-        )
-    finally:
-        shutil.rmtree(staging, ignore_errors=True)
-        training_control_lock.release()
-
-
-def run_panel_training_job(staging: Path, panel: pd.DataFrame) -> None:
-    started = time.time()
-    set_training_state(
-        status="running",
-        detail="Melatih ulang 3 model dari panel data aktif...",
-        started=time.strftime("%H:%M:%S"),
-        finished="-",
-        durasi="-",
-        error=None,
-        archive=None,
-        gate=None,
-    )
-    try:
-        train_model_from_panel(panel, staging, ACTIVE_DATASET_PATH)
-        gate = evaluate_candidate_artifacts(staging)
-        set_training_state(gate=gate["reason"])
-        if not gate.get("accepted"):
-            set_training_state(
-                status="warning",
-                detail="Kandidat model ditolak oleh gate evaluasi. Model lama dipertahankan.",
-                finished=time.strftime("%H:%M:%S"),
-                durasi=f"{time.time() - started:.0f} detik",
-            )
-            return
-        archive = archive_current_model_artifacts("pre_retrain_panel")
-        set_training_state(detail="Memasang artefak model terbaru...", archive=str(archive) if archive else None)
-        publish_training_artifacts(staging)
-        load_artifacts()
-        set_training_state(
-            status="success",
-            detail=f"Pelatihan dari panel aktif selesai. {gate['reason']}",
-            finished=time.strftime("%H:%M:%S"),
-            durasi=f"{time.time() - started:.0f} detik",
-        )
-    except (Exception, SystemExit) as exc:
-        set_training_state(
-            status="error",
-            detail="Pelatihan gagal. Periksa pesan di bawah ini.",
-            finished=time.strftime("%H:%M:%S"),
-            durasi=f"{time.time() - started:.0f} detik",
-            error=str(exc),
-        )
-    finally:
-        shutil.rmtree(staging, ignore_errors=True)
-        training_control_lock.release()
-
-
-@app.template_filter("angka")
-def angka(value: object) -> str:
-    try:
-        return f"{float(value):,.0f}".replace(",", ".")
-    except (TypeError, ValueError):
-        return "-"
-
-
-@app.template_filter("desimal")
-def desimal(value: object) -> str:
-    try:
-        return f"{float(value):,.1f}".replace(",", ".")
-    except (TypeError, ValueError):
-        return "-"
-
-
-@app.template_filter("persen")
-def persen(value: object) -> str:
-    try:
-        return f"{float(value):.1f}".replace(".", ",")
-    except (TypeError, ValueError):
-        return "-"
-
-
-@app.template_filter("tanggal_indo")
-def tanggal_indo(value: object) -> str:
-    if value is None:
-        return "-"
-    if isinstance(value, str):
-        try:
-            value = date.fromisoformat(value)
-        except ValueError:
-            return value
-    return f"{value.day} {MONTH_NAMES[value.month - 1]} {value.year}"
-
-
-@app.context_processor
-def inject_dataset_status() -> dict:
-    try:
-        panel = load_active_dataset()
-    except ValidationError:
-        panel = None
-    status = get_dataset_status(panel)
-    metrics = load_eval_metrics()
-    drift = get_drift_status(panel)
-    auto_status = get_auto_retrain_status(status, metrics, drift)
-    return {
-        "dataset_status": status,
-        "tanggal_prediksi": next_operational_date(panel) if panel is not None else None,
-        "training_status": get_training_state(),
-        "model_freshness": get_model_freshness(status, metrics),
-        "drift_status": drift,
-        "auto_retrain_status": auto_status,
-    }
-
-
-@app.errorhandler(RequestEntityTooLarge)
-def file_too_large(_error):
-    message = "Ukuran berkas terlalu besar. Maksimal 16 MB."
-    default_mode = "append" if active_dataset_or_none() is not None else "replace"
-    store_upload_result(False, [message], [], default_mode)
-    flash(message, "danger")
-    return redirect(url_for("upload"))
-
-
-@app.get("/latih")
-def latih():
-    panel = active_dataset_or_none()
-    status = get_dataset_status(panel)
-    metrics = load_eval_metrics()
-    drift = get_drift_status(panel)
-    auto_status = get_auto_retrain_status(status, metrics, drift)
-    archives = sorted([p for p in MODEL_ARCHIVE_DIR.iterdir() if p.is_dir()], reverse=True)[:5] if MODEL_ARCHIVE_DIR.exists() else []
-    snapshots = sorted(DATA_SNAPSHOT_DIR.glob("dataset_*.parquet"), reverse=True)[:5] if DATA_SNAPSHOT_DIR.exists() else []
-    return render_template(
-        "latih.html",
-        drift_status=drift,
-        auto_retrain_status=auto_status,
-        model_archives=[p.name for p in archives],
-        dataset_snapshots=[p.name for p in snapshots],
-    )
-
-
-@app.post("/latih-ulang")
-def latih_ulang():
-    if not training_control_lock.acquire(blocking=False):
-        flash("Pelatihan model masih berjalan. Tunggu hingga selesai, ya.", "info")
-        return redirect(url_for("latih"))
-
-    panel = load_active_dataset()
-    jumlah_hari = int(panel[COL_DATE].nunique()) if panel is not None else 0
-    if jumlah_hari < 20:
-        training_control_lock.release()
-        flash(
-            f"Minimal 20 hari operasional diperlukan untuk melatih model. Data aktif: {jumlah_hari} hari.",
-            "warning",
-        )
-        return redirect(url_for("latih"))
-
-    staging = MODELS_DIR / f".staging_{uuid.uuid4().hex[:8]}"
-    try:
-        MODELS_DIR.mkdir(parents=True, exist_ok=True)
-        staging.mkdir(parents=True, exist_ok=False)
-        thread = threading.Thread(
-            target=run_training_job, args=(staging,), daemon=True, name="training-job"
-        )
-        thread.start()
-    except Exception:
-        training_control_lock.release()
-        shutil.rmtree(staging, ignore_errors=True)
-        app.logger.exception("Gagal memulai pelatihan model")
-        flash("Pelatihan gagal dimulai. Coba lagi beberapa saat.", "danger")
-        return redirect(url_for("latih"))
-
-    flash(
-        f"Pelatihan 3 model dimulai dari {jumlah_hari} hari operasional. "
-        "Pantau progres pada view Latih Model.",
-        "success",
-    )
-    return redirect(url_for("latih"))
-
-
-@app.post("/retrain")
-def retrain():
-    if not training_control_lock.acquire(blocking=False):
-        flash("Pelatihan model masih berjalan. Tunggu hingga selesai, ya.", "info")
-        return redirect(url_for("latih"))
-
-    panel = load_active_dataset()
-    jumlah_hari = int(panel[COL_DATE].nunique()) if panel is not None else 0
-    if jumlah_hari < 20 or panel is None:
-        training_control_lock.release()
-        flash(
-            f"Minimal 20 hari operasional diperlukan untuk melatih model. Data aktif: {jumlah_hari} hari.",
-            "warning",
-        )
-        return redirect(url_for("latih"))
-
-    staging = MODELS_DIR / f".staging_{uuid.uuid4().hex[:8]}"
-    try:
-        MODELS_DIR.mkdir(parents=True, exist_ok=True)
-        staging.mkdir(parents=True, exist_ok=False)
-        thread = threading.Thread(
-            target=run_panel_training_job,
-            args=(staging, panel),
-            daemon=True,
-            name="panel-training-job",
-        )
-        thread.start()
-    except Exception:
-        training_control_lock.release()
-        shutil.rmtree(staging, ignore_errors=True)
-        app.logger.exception("Gagal memulai pelatihan dari panel aktif")
-        flash("Pelatihan gagal dimulai. Coba lagi beberapa saat.", "danger")
-        return redirect(url_for("latih"))
-
-    flash(
-        f"Pelatihan 3 model dari {jumlah_hari} hari data aktif dimulai. "
-        "Model, kuantil, dan evaluasi akan diperbarui tanpa restart.",
-        "success",
-    )
-    return redirect(url_for("latih"))
-
-
-@app.get("/status-latih")
-def status_latih():
-    return jsonify(get_training_state())
-
-
-@app.post("/retrain-auto")
-def retrain_auto():
-    panel = active_dataset_or_none()
-    status = get_dataset_status(panel)
-    metrics = load_eval_metrics()
-    drift = get_drift_status(panel)
-    auto_status = get_auto_retrain_status(status, metrics, drift)
-    if not auto_status.get("needed"):
-        flash("Model masih segar; retrain otomatis tidak diperlukan.", "info")
-        return redirect(url_for("latih"))
-    return retrain()
-
-
-@app.get("/dashboard")
-def dashboard():
-    panel = load_active_dataset()
-    status = get_dataset_status(panel)
-    metrics = load_eval_metrics()
-    total_porsi = 0.0
-    total_butir = 0.0
-    prioritas_varian = []
-    if panel is not None:
-        summary = summary_by_variant(panel)
-        total_porsi = float(summary["total_porsi"].sum())
-        total_butir = float(summary["total_butir"].sum())
-        strategi = variant_strategies(panel)
-        prioritas_varian = [
-            {
-                "Varian": str(item.Varian),
-                "total_butir": float(item.total_butir),
-                "persentase": float(item.persentase),
-                "label": strategi.get(str(item.Varian), {}).get("label", "-"),
-                "tone": strategi.get(str(item.Varian), {}).get("tone", "primary"),
-            }
-            for item in summary.itertuples(index=False)
-        ]
-        prioritas_varian.sort(key=lambda item: item["total_butir"], reverse=True)
-        prioritas_varian = prioritas_varian[:3]
-    simulasi = metrics.get("simulasi_level_layanan", {}).get(
-        str(DEFAULT_SERVICE_LEVEL), {}
-    ) or {}
-    return render_template(
-        "dashboard.html",
-        status=status,
-        metrics=metrics,
-        model_tersedia=bool(metrics),
-        simulasi=simulasi,
-        total_porsi=total_porsi,
-        total_butir=total_butir,
-        prioritas_varian=prioritas_varian,
-    )
-
-
-@app.route("/", methods=["GET", "POST"])
-def upload():
-    active = active_dataset_or_none()
-    default_mode = "append" if active is not None else "replace"
+@app.route("/input-manual", methods=["GET", "POST"])
+def input_manual():
+    """Route untuk input rekap harian manual."""
+    edit_date = request.args.get("edit", None)
 
     if request.method == "POST":
-        mode = normalize_upload_mode(request.form.get("upload_mode", default_mode))
-        errors: list[str] = []
-        filename = ""
-        uploaded = request.files.get("file")
+        tanggal_str = request.form.get("tanggal", "")
+        qty_by_combo = request.form.getlist("qty_by_combo[]")
 
-        if uploaded is None or not uploaded.filename:
-            errors.append("Pilih berkas Excel (.xlsx) terlebih dahulu.")
-        else:
-            filename = secure_filename(uploaded.filename)
-            if not filename.lower().endswith(".xlsx"):
-                errors.append("Hanya berkas berekstensi .xlsx yang diterima.")
-            else:
-                payload = uploaded.read()
-                if not payload:
-                    errors.append("Berkas kosong. Pilih berkas Excel .xlsx yang berisi data.")
+        if not tanggal_str:
+            return jsonify({"error": "Tanggal wajib diisi"}), 400
+
+        # Validasi format tanggal
+        try:
+            tgl = pd.Timestamp(tanggal_str)
+        except:
+            return jsonify({"error": "Format tanggal tidak valid, gunakan YYYY-MM-DD"}), 400
+
+        # Cek hari tutup - dimsum umumnya tutup Senin, tapi cek berdasarkan data
+        # Cek apakah hari Senin (dayofweek=0)
+        if tgl.day_of_week == 0:
+            return jsonify({"error": "Hari ini adalah Senin, tutup hari ini. Masukan data hari Rabu ke depan."}), 400
+        edit_date = request.form.get("edit_date", "").strip()
+        normalized_date = tgl.strftime("%Y-%m-%d")
+        if edit_date and edit_date != normalized_date:
+            return jsonify({"error": "Tanggal tidak sesuai dengan rekap yang sedang diedit."}), 400
+        if os.path.isfile(ACTIVE_DATASET_PATH):
+            try:
+                active_panel = pd.read_parquet(ACTIVE_DATASET_PATH)
+                active_dates = pd.to_datetime(
+                    active_panel["Tanggal"], errors="coerce"
+                ).dt.normalize()
+            except (OSError, ValueError, ImportError, KeyError) as error:
+                app.logger.exception("Dataset aktif gagal dibaca sebelum input manual.")
+                return jsonify({"error": f"Dataset aktif gagal dibaca: {error}"}), 500
+            date_exists = active_dates.eq(tgl.normalize()).any()
+            if date_exists and edit_date != normalized_date:
+                return jsonify(
+                    {"error": "Tanggal sudah memiliki rekap. Buka tautan tanggal tersebut untuk memuat dan menggantinya."}
+                ), 409
+            if edit_date and not date_exists:
+                return jsonify({"error": "Rekap yang akan diedit sudah tidak tersedia."}), 409
+        elif edit_date:
+            return jsonify({"error": "Rekap yang akan diedit sudah tidak tersedia."}), 409
+
+        if len(qty_by_combo) % 2:
+            return jsonify({"error": "Rincian varian dan jumlah porsi tidak lengkap."}), 400
+
+        combos = []
+        seen_combinations = set()
+        for i in range(0, len(qty_by_combo), 2):
+            varian_ukuran = qty_by_combo[i].split("__")
+            qty_str = qty_by_combo[i + 1].strip()
+            if len(varian_ukuran) != 2 or not qty_str.isdigit():
+                return jsonify({"error": "Jumlah porsi harus bilangan bulat nol atau lebih."}), 400
+
+            varian_kode = VARIAN_TO_CODE.get(varian_ukuran[0].strip().lower())
+            ukuran_kode = UKURAN_TO_CODE.get(varian_ukuran[1].strip().lower())
+            if not varian_kode or not ukuran_kode:
+                return jsonify({"error": "Kombinasi varian dan ukuran tidak dikenal."}), 400
+            key = (varian_kode, ukuran_kode)
+            if key in seen_combinations:
+                return jsonify({"error": "Kombinasi varian dan ukuran dikirim lebih dari sekali."}), 400
+            seen_combinations.add(key)
+            combos.append(
+                {
+                    "varian": varian_kode,
+                    "ukuran": ukuran_kode,
+                    "qty": int(qty_str),
+                }
+            )
+
+        expected_combinations = {
+            (variant, size)
+            for variant in dict.fromkeys(VARIAN_TO_CODE.values())
+            for size in (("Duo", "Trio") if variant == "Mix" else ("M", "L", "XL"))
+        }
+        if seen_combinations != expected_combinations:
+            return jsonify({"error": "Form harus mengirim seluruh 17 kombinasi varian dan ukuran."}), 400
+
+        production_values = {}
+        for field in ("prod_total", "prod_sisa"):
+            raw_value = request.form.get(field, "").strip()
+            if raw_value and not raw_value.isdigit():
+                return jsonify({"error": "Total produksi dan sisa harus bilangan bulat nol atau lebih."}), 400
+            production_values[field] = int(raw_value) if raw_value else None
+        prod_total = production_values["prod_total"]
+        prod_sisa = production_values["prod_sisa"]
+        if prod_total is None or prod_sisa is None:
+            return jsonify(
+                {"error": "Total produksi dan sisa wajib diisi untuk setiap tanggal."}
+            ), 400
+
+        # Panggil fungsi upsert_manual_day
+        from core.preprocessing import upsert_manual_day
+
+        try:
+            result = upsert_manual_day(tanggal_str, combos, prod_total, prod_sisa)
+            return jsonify({"success": True, "message": result})
+        except ValueError as error:
+            return jsonify({"error": str(error)}), 400
+        except Exception:
+            app.logger.exception("Catatan penjualan manual gagal disimpan.")
+            return jsonify({"error": "Gagal menyimpan catatan manual. Periksa log aplikasi."}), 500
+
+    # GET: tampilkan form (dengan dukungan parameter ?edit=YYYY-MM-DD)
+    # Ambil 10 tanggal operasional terakhir dari data aktif
+    latest_dates = []
+    manual_quantities = {}
+    manual_prod_total = None
+    manual_prod_sisa = None
+    manual_edit_error = None
+    if os.path.exists(ACTIVE_DATASET_PATH):
+        try:
+            panel = pd.read_parquet(ACTIVE_DATASET_PATH)
+            if edit_date:
+                edit_timestamp = pd.Timestamp(edit_date).normalize()
+                panel_dates = pd.to_datetime(panel["Tanggal"], errors="coerce").dt.normalize()
+                edit_rows = panel.loc[panel_dates == edit_timestamp]
+                if edit_rows.empty:
+                    manual_edit_error = f"Tidak ada rekap pada {edit_timestamp:%Y-%m-%d} untuk diedit."
                 else:
-                    try:
-                        panel, detail = validate_workbook_detailed(
-                            io.BytesIO(payload), filename
-                        )
-                        merged, merge_info = merge_active_panels(active, panel, mode)
-                        save_active_dataset(merged)
-                        snapshot_path = snapshot_active_dataset(f"upload_{mode}")
-                        metrics = dataset_metrics(merged)
-                        warnings = list(
-                            dict.fromkeys(detail["warnings"] + merge_info["warnings"])
-                        )
-                        if snapshot_path:
-                            warnings.append(f"Snapshot dataset disimpan: {snapshot_path.name}.")
-                        valid_rows = int(
-                            (
-                                pd.to_numeric(panel[COL_JUMLAH], errors="coerce").fillna(0)
-                                > 0
-                            ).sum()
-                        )
-                        riwayat = match_forecast_history(merged)
-                        cocok = sum(
-                            1 for row in riwayat if row.get("aktual_butir") is not None
-                        )
-                        store_upload_result(
-                            True,
-                            [],
-                            warnings,
-                            mode,
-                            filename=filename,
-                            source_rows=detail["source_rows"],
-                            valid_rows=valid_rows,
-                            duplicates=detail["duplicates"],
-                            tanggal_diperbarui=merge_info["tanggal_diperbarui"],
-                            tanggal_ditambahkan=merge_info["tanggal_ditambahkan"],
-                            total_hari=int(metrics["hari_operasional"]) if metrics else 0,
-                            cocok=cocok,
-                        )
-                        flash(
-                            "Data berhasil divalidasi dan disimpan. "
-                            f"{int(metrics['hari_operasional']) if metrics else 0} hari operasional siap digunakan.",
-                            "success",
-                        )
-                        if mode == "append":
-                            flash(
-                                "Mode Gabung dipakai: "
-                                f"{merge_info['tanggal_diperbarui']} tanggal diperbarui, "
-                                f"{merge_info['tanggal_ditambahkan']} tanggal ditambahkan, "
-                                f"{merge_info['tanggal_dipertahankan']} tanggal lama dipertahankan.",
-                                "info",
-                            )
-                        else:
-                            flash(
-                                "Mode Ganti dipakai: seluruh data aktif ditimpa oleh berkas ini.",
-                                "info",
-                            )
-                        flash(
-                            "Buka view Latih Model agar ketiga model AI memakai data terbaru.",
-                            "info",
-                        )
-                        if cocok:
-                            flash(
-                                f"{cocok} tanggal pada Riwayat Prediksi sudah dicocokkan dengan data aktif.",
-                                "success",
-                            )
-                        for warning in warnings:
-                            flash(warning, "warning")
-                        return redirect(url_for("upload"))
-                    except ValidationError as exc:
-                        errors.append(str(exc))
-                    except Exception:
-                        app.logger.exception("Gagal memproses berkas unggahan")
-                        errors.append("Berkas gagal diproses. Periksa kembali format Excel Anda.")
+                    for row in edit_rows.itertuples(index=False):
+                        key = f"{row.Varian}__{row.Ukuran}"
+                        manual_quantities[key] = manual_quantities.get(key, 0) + row.Jumlah
+                    for column, target in (("Total", "total"), ("Sisa", "sisa")):
+                        if column in edit_rows:
+                            values = pd.to_numeric(edit_rows[column], errors="coerce").dropna()
+                            if not values.empty:
+                                if target == "total":
+                                    manual_prod_total = int(values.iloc[0])
+                                else:
+                                    manual_prod_sisa = int(values.iloc[0])
+            if not panel.empty:
+                # Ambil 10 terbaru
+                latest = (
+                    panel.sort_values("Tanggal", ascending=False)["Tanggal"]
+                    .drop_duplicates()
+                    .head(10)
+                )
+                latest_dates = [str(d.date()) for d in latest]
+        except (OSError, ValueError, ImportError, KeyError) as error:
+            app.logger.exception("Dataset aktif gagal dibaca untuk formulir input manual.")
+            manual_edit_error = f"Data aktif tidak dapat dibaca untuk mode edit: {error}"
 
-        store_upload_result(False, errors, [], mode, filename=filename)
-        for error in errors:
-            flash(error, "danger")
-        return redirect(url_for("upload"))
-
-    result = session.pop("upload_result", None)
     return render_template(
-        "upload.html",
-        upload_result=result,
-        upload_metrics=dataset_metrics(active),
-        preview_rows=recent_transactions(active, 10),
-        upload_mode_default=normalize_upload_mode(request.args.get("mode", default_mode)),
+        "input_manual.html",
+        varian_codes=sorted(VARIAN_TO_CODE.values()),
+        ukuran_codes=sorted(UKURAN_TO_CODE.values()),
+        pcs_per_ukuran=PCS_PER_PORSI,
+        latest_dates=latest_dates,
+        edit_date=edit_date,
+        manual_quantities=manual_quantities,
+        manual_prod_total=manual_prod_total,
+        manual_prod_sisa=manual_prod_sisa,
+        manual_edit_error=manual_edit_error,
     )
 
 
-@app.route("/unduh-template", endpoint="unduh_template")
-@app.route("/download-template", endpoint="download_template")
-def download_template():
-    return send_file(
-        build_template_workbook(),
-        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        as_attachment=True,
-        download_name="template_dimsum_serasa.xlsx",
+@app.route("/input-manual/hapus/<tanggal_str>", methods=["POST"])
+def hapus_manual_day(tanggal_str):
+    """Route menghapus entri tanggal yang salah input."""
+    try:
+        result = delete_manual_day(tanggal_str)
+        return jsonify({"success": True, "result": result})
+    except ValueError as error:
+        return jsonify({"success": False, "error": str(error)}), 400
+    except LookupError as error:
+        return jsonify({"success": False, "error": str(error)}), 404
+    except FileNotFoundError as error:
+        return jsonify({"success": False, "error": str(error)}), 404
+    except Exception:
+        app.logger.exception("Rekap harian gagal dihapus.")
+        return jsonify({"success": False, "error": "Gagal menghapus rekap harian."}), 500
+
+
+@app.route("/status-latih", methods=["GET"])
+def status_latih():
+    """Return training progress and validate the installed model artifacts."""
+    from core.recommender import load_artifacts
+
+    with TRAINING_LOCK:
+        training_state = TRAINING_STATE.copy()
+    running = training_state["running"]
+    if running:
+        return jsonify(
+            {
+                "sudah_terlatih": False,
+                "versi_fitur": FEATURE_VERSION,
+                "progress": "sedang...",
+                "progress_percent": training_state["progress_percent"],
+                "pesan": training_state["message"],
+                "error": None,
+                "status_artefak": "pelatihan_berlangsung",
+            }
+        )
+
+    artifacts = load_artifacts()
+    is_ready = artifacts.get("status") == "ready"
+    if training_state["error"]:
+        progress = "gagal"
+        message = training_state["message"]
+    elif is_ready:
+        progress = "selesai"
+        metadata = artifacts.get("training_metadata")
+        training_date = (
+            metadata.get("training_date", "tidak diketahui")
+            if isinstance(metadata, dict)
+            else "tidak diketahui"
+        )
+        message = (
+            f"Ketiga model aktif dan tervalidasi (fitur v{FEATURE_VERSION}); "
+            f"pelatihan terakhir {training_date}."
+        )
+    else:
+        progress = "belum dimulai"
+        message = artifacts.get("message", "Model belum siap.")
+
+    return jsonify(
+        {
+            "sudah_terlatih": is_ready,
+            "versi_fitur": artifacts.get("feature_version"),
+            "progress": progress,
+            "progress_percent": training_state["progress_percent"] if running else (100 if is_ready else 0),
+            "pesan": message,
+            "error": training_state["error"],
+            "status_artefak": artifacts.get("status"),
+        }
     )
 
 
-@app.route("/unduh-template-terisi", endpoint="unduh_template_terisi")
-@app.route("/download-template-terisi", endpoint="download_template_terisi")
-def download_filled_template():
-    return send_file(
-        build_filled_template_workbook(),
-        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        as_attachment=True,
-        download_name="template_terisi_otomatis.xlsx",
-    )
+def _start_model_training():
+    if not os.path.exists(ACTIVE_DATASET_PATH):
+        return jsonify({"error": "Dataset aktif belum tersedia. Unggah data terlebih dahulu."}), 400
+
+    try:
+        panel = pd.read_parquet(ACTIVE_DATASET_PATH)
+    except (OSError, ValueError, ImportError) as error:
+        app.logger.exception("Dataset aktif gagal dibaca untuk pelatihan.")
+        return jsonify({"error": f"Dataset aktif gagal dibaca: {error}"}), 500
+
+    operating_days = int(panel["Tanggal"].nunique()) if "Tanggal" in panel else 0
+    feature_days = max(0, operating_days - 14)
+    if panel.empty or feature_days < 35:
+        return jsonify(
+            {
+                "error": (
+                    "Pelatihan memerlukan minimal 49 hari operasional agar tersedia "
+                    f"35 hari sampel setelah pembentukan lag. Data saat ini: {operating_days} hari."
+                )
+            }
+        ), 400
+
+    with TRAINING_LOCK:
+        if TRAINING_STATE["running"]:
+            return jsonify({"error": "Pelatihan model sedang berlangsung."}), 409
+        TRAINING_STATE.update(
+            {
+                "running": True,
+                "progress_percent": 0,
+                "message": "Menyiapkan pelatihan model.",
+                "error": None,
+            }
+        )
+
+    training_id = uuid.uuid4().hex
+    stage_path = os.path.join(MODELS_DIR, f".staging-{training_id}")
+    backup_path = os.path.join(MODELS_DIR, f".backup-{training_id}")
+
+    def update_progress(progress):
+        with TRAINING_LOCK:
+            TRAINING_STATE["progress_percent"] = progress["progress_percent"]
+            TRAINING_STATE["message"] = progress["message"]
+
+    def run_training():
+        try:
+            from core.model_training import train_models
+
+            os.makedirs(MODELS_DIR, exist_ok=True)
+            os.makedirs(backup_path)
+            metrics = train_models(
+                panel.copy(),
+                output_dir=stage_path,
+                data_path=ACTIVE_DATASET_PATH,
+                progress_callback=update_progress,
+            )
+            if not all(os.path.isfile(os.path.join(stage_path, name)) for name in TRAINING_ARTIFACTS):
+                raise RuntimeError("Pelatihan tidak menghasilkan seluruh artefak wajib.")
+
+            previous_files = []
+            for name in TRAINING_ARTIFACTS:
+                source = os.path.join(MODELS_DIR, name)
+                if os.path.isfile(source):
+                    shutil.copy2(source, os.path.join(backup_path, name))
+                    previous_files.append(name)
+
+            try:
+                for name in TRAINING_ARTIFACTS:
+                    os.replace(os.path.join(stage_path, name), os.path.join(MODELS_DIR, name))
+            except OSError:
+                for name in TRAINING_ARTIFACTS:
+                    current_path = os.path.join(MODELS_DIR, name)
+                    backup_file = os.path.join(backup_path, name)
+                    if name in previous_files:
+                        os.replace(backup_file, current_path)
+                    elif os.path.exists(current_path):
+                        os.unlink(current_path)
+                raise
+
+            with TRAINING_LOCK:
+                TRAINING_STATE.update(
+                    {
+                        "running": False,
+                        "progress_percent": 100,
+                        "message": "Pelatihan selesai; semua model dan evaluasi berhasil disimpan.",
+                        "error": None,
+                    }
+                )
+            app.logger.info(
+                "Pelatihan selesai. Training ID=%s, WAPE menu=%s.",
+                metrics["training_id"],
+                metrics["metrics_holdout"]["WAPE"],
+            )
+        except Exception as error:
+            app.logger.exception("Pelatihan model gagal.")
+            with TRAINING_LOCK:
+                TRAINING_STATE.update(
+                    {
+                        "running": False,
+                        "progress_percent": 0,
+                        "message": f"Pelatihan gagal: {error}",
+                        "error": str(error),
+                    }
+                )
+        finally:
+            for path in (stage_path, backup_path):
+                if os.path.isdir(path):
+                    try:
+                        shutil.rmtree(path)
+                    except OSError:
+                        app.logger.exception("Gagal membersihkan direktori staging pelatihan %s.", path)
+
+    try:
+        threading.Thread(target=run_training, daemon=True, name="dimsum-model-training").start()
+    except RuntimeError as error:
+        with TRAINING_LOCK:
+            TRAINING_STATE.update(
+                {
+                    "running": False,
+                    "message": f"Pelatihan gagal dimulai: {error}",
+                    "error": str(error),
+                }
+            )
+        return jsonify({"error": f"Pelatihan gagal dimulai: {error}"}), 500
+
+    return jsonify({"started": True, "message": "Pelatihan dimulai. Progres tersedia di /status-latih."}), 202
+
+
+@app.route("/latih", methods=["GET"])
+def latih():
+    return render_template("latih.html", page_title="Latih Model")
+
+
+@app.route("/latih", methods=["POST"], endpoint="latih_model")
+@app.route("/latih-ulang", methods=["POST"], endpoint="latih_ulang")
+def start_training():
+    return _start_model_training()
 
 
 @app.route("/prediksi", methods=["GET", "POST"])
 def prediksi():
-    metrics = load_eval_metrics()
-    dampak_layanan = metrics.get("simulasi_level_layanan", {}) or {}
-    model_insight = feature_importance_insight(metrics)
-    artifact_files = [*MODEL_FILES.values(), QUANTILES_FILE, EVAL_METRICS_FILE]
-    model_tersedia = all((MODELS_DIR / name).exists() for name in artifact_files)
-    model_error = ""
-
-    try:
-        panel = load_active_dataset()
-    except ValidationError as exc:
-        flash(str(exc), "danger")
-        return redirect(url_for("upload"))
-    if panel is None or panel.empty:
-        flash("Unggah data penjualan terlebih dahulu sebelum melakukan prediksi.", "warning")
-        return redirect(url_for("upload"))
-    riwayat = match_forecast_history(panel)
-
-    target = next_operational_date(panel)
-    tanggal_terakhir = max(pd.Timestamp(value).date() for value in panel[COL_DATE])
-    results = None
-    rentang = None
-    ringkasan = None
-    harian = []
-    per_menu = []
-    per_varian = []
-    selected_date = target.isoformat()
-    selected_level = DEFAULT_SERVICE_LEVEL
-    selected_periode = "harian"
-
+    """Tampilkan halaman prediksi dan hitung penjualan serta kebutuhan produksi."""
     if request.method == "POST":
-        selected_date = (
-            request.form.get("tanggal_prediksi", "").strip()
-            or request.form.get("tanggal", "").strip()
-        )
-        # Batasan Masalah Poin 6: prediksi dikunci 1 hari operasional ke depan (t+1)
-        selected_periode = "harian"
-        if request.form.get("periode", "harian").strip() not in FORECAST_PERIODS:
-            flash("Periode prediksi dikunci ke 1 hari operasional ke depan (t+1).", "warning")
-        level_text = (
-            request.form.get("service_level", "").strip()
-            or request.form.get("level_layanan", "").strip()
-            or str(DEFAULT_SERVICE_LEVEL)
-        )
-        level_valid = True
+        if not os.path.exists(ACTIVE_DATASET_PATH):
+            return jsonify({"error": "Dataset aktif belum tersedia. Unggah data terlebih dahulu."}), 400
+
+        horizon = request.form.get("horizon", "harian")
         try:
-            selected_level = float(level_text)
-        except (TypeError, ValueError):
-            flash("Level layanan tidak valid. Pilih salah satu opsi yang tersedia.", "danger")
-            selected_level = DEFAULT_SERVICE_LEVEL
-            level_valid = False
-        else:
-            if selected_level not in SERVICE_LEVELS:
-                flash("Level layanan tidak dikenali. Pilih salah satu opsi yang tersedia.", "danger")
-                selected_level = DEFAULT_SERVICE_LEVEL
-                level_valid = False
+            service_level = int(request.form.get("service_level", "80"))
+        except ValueError:
+            return jsonify({"error": "Level layanan harus berupa angka."}), 400
 
-        date_valid = False
-        if not selected_date:
-            flash(
-                "Tanggal belum terisi dengan benar. Pilih tanggal prediksi "
-                f"{target.isoformat()} (1 hari operasional setelah {tanggal_terakhir.isoformat()}).",
-                "danger",
+        try:
+            from core.recommender import forecast_sales_and_production
+
+            panel = pd.read_parquet(ACTIVE_DATASET_PATH)
+            result = forecast_sales_and_production(
+                panel,
+                horizon=horizon,
+                service_level=service_level,
+                tanggal_start=request.form.get("tanggal_start"),
+                tanggal_end=request.form.get("tanggal_end"),
             )
-        else:
-            try:
-                chosen_date = date.fromisoformat(selected_date)
-            except ValueError:
-                flash("Format tanggal prediksi belum benar. Gunakan format YYYY-MM-DD.", "danger")
-            else:
-                if chosen_date != target:
-                    flash(
-                        f"Prediksi dikunci untuk 1 hari operasional ke depan (t+1). "
-                        f"Pilih tanggal {target.isoformat()} (setelah hari operasional terakhir "
-                        f"{tanggal_terakhir.isoformat()}).",
-                        "danger",
-                    )
-                else:
-                    date_valid = True
+            result["perbandingan_model"] = _prediction_model_comparison()
+        except ValueError as error:
+            return jsonify({"error": str(error)}), 400
+        except Exception:
+            app.logger.exception("Prediksi penjualan dan produksi gagal.")
+            return jsonify({"error": "Prediksi gagal diproses. Periksa log aplikasi."}), 500
 
-        if date_valid and level_valid:
-            try:
-                payload = predict_range(panel, chosen_date, selected_level, selected_periode)
-                results = to_template_records(payload["results"])
-                rentang = {
-                    key: payload[key]
-                    for key in (
-                        "periode",
-                        "label_periode",
-                        "tanggal_mulai",
-                        "tanggal_akhir",
-                        "jumlah_hari",
-                    )
-                }
-                ringkasan = to_template_records(payload["ringkasan"])
-                harian = to_template_records(payload["harian"])
-                per_menu = to_template_records(payload["per_menu"])
-                per_varian = to_template_records(payload["per_varian"])
-                riwayat = record_forecast_range(payload, panel)
-            except ModelNotAvailableError as exc:
-                model_error = str(exc)
-                flash(str(exc), "info")
-            except ValidationError as exc:
-                flash(str(exc), "danger")
+        return jsonify({"success": True, "hasil": result})
+    historical_profile = None
+    historical_profile_error = None
+    if os.path.isfile(ACTIVE_DATASET_PATH):
+        try:
+            from core.recommender import analyze_historical_patterns
 
-    skenario = build_scenarios(results["perbandingan"], dampak_layanan) if results else []
+            historical_profile = analyze_historical_patterns(
+                pd.read_parquet(ACTIVE_DATASET_PATH)
+            )
+        except (OSError, ValueError, ImportError) as error:
+            app.logger.exception("Analisis pola historis untuk halaman prediksi gagal.")
+            historical_profile_error = str(error)
+    else:
+        historical_profile_error = "Dataset aktif belum tersedia."
     return render_template(
         "prediksi.html",
-        results=results,
-        rentang=rentang,
-        ringkasan=ringkasan,
-        harian=harian,
-        per_menu=per_menu,
-        per_varian=per_varian,
-        selected_periode=selected_periode,
-        period_options=FORECAST_PERIODS,
-        target_date=target,
-        tanggal_terakhir=tanggal_terakhir,
-        selected_date=selected_date,
-        selected_level=selected_level,
-        service_levels=SERVICE_LEVELS,
-        dampak_layanan=dampak_layanan,
-        dampak_aktif=dampak_layanan.get(service_key(selected_level)) or {},
-        skenario=skenario,
-        model_insight=model_insight,
-        model_tersedia=model_tersedia,
-        model_error=model_error,
-        rekomendasi_butir=results["rekomendasi_butir"] if results else 0,
-        smart_context=results["smart_context"] if results else None,
-        feature_labels=FEATURE_LABELS,
-        forecast_history=riwayat,
-        forecast_summary=summarize_forecast_history(riwayat),
+        page_title="Prediksi AI",
+        historical_profile=historical_profile,
+        historical_profile_error=historical_profile_error,
     )
 
 
-@app.route("/ringkasan")
-def ringkasan():
-    panel = load_active_dataset()
-    if panel is None:
-        flash("Unggah data penjualan terlebih dahulu untuk melihat ringkasan.", "warning")
-        return redirect(url_for("upload"))
-    summary = summary_by_variant(panel)
-    records = [
-        {
-            "Varian": str(item.Varian),
-            "total_porsi": float(item.total_porsi),
-            "total_butir": float(item.total_butir),
-            "persentase": float(item.persentase),
+def _prediction_model_comparison():
+    evaluation_path = os.path.join(MODELS_DIR, "eval_metrics.json")
+    if not os.path.isfile(evaluation_path):
+        return {
+            "tersedia": False,
+            "pesan": "Belum ada evaluasi model. Jalankan pelatihan untuk menampilkan perbandingan.",
         }
-        for item in summary.itertuples(index=False)
-    ]
-    best_variant = max(records, key=lambda item: item["total_butir"]) if records else None
-    worst_variant = min(records, key=lambda item: item["total_butir"]) if records else None
-    max_butir = max((item["total_butir"] for item in records), default=0.0)
-    strategi = variant_strategies(panel)
-    return render_template(
-        "ringkasan.html",
-        records=records,
-        best_variant=best_variant,
-        worst_variant=worst_variant,
-        max_butir=max_butir,
-        strategi=strategi,
-        total_porsi=float(summary["total_porsi"].sum()),
-        total_butir=float(summary["total_butir"].sum()),
-    )
+
+    try:
+        with open(evaluation_path, "r", encoding="utf-8") as file:
+            metrics = json.load(file)
+    except (OSError, json.JSONDecodeError) as error:
+        app.logger.exception("Hasil evaluasi model gagal dibaca untuk halaman prediksi.")
+        return {
+            "tersedia": False,
+            "pesan": f"Hasil evaluasi model tidak dapat dibaca: {error}",
+        }
+
+    comparison = metrics.get("model_comparison")
+    if not isinstance(comparison, dict) or not comparison:
+        return {
+            "tersedia": False,
+            "pesan": "Evaluasi tersedia, tetapi belum berisi perbandingan setiap model.",
+        }
+    return {
+        "tersedia": True,
+        "generated_at": metrics.get("generated_at"),
+        "holdout_size": metrics.get("holdout_size"),
+        "model_comparison": comparison,
+    }
 
 
-@app.route("/evaluasi")
-def evaluasi():
-    metrics = None
-    if not (MODELS_DIR / EVAL_METRICS_FILE).exists():
-        flash(
-            "Ringkasan evaluasi belum tersedia. Jalankan `python train_export_colab.py` "
-            "terlebih dahulu.",
-            "info",
+@app.route("/ringkasan", methods=["GET", "POST"])
+def ringkasan():
+    """Render or return calculated sales summaries from the active dataset."""
+    if not os.path.exists(ACTIVE_DATASET_PATH):
+        if request.method == "POST":
+            return jsonify({"error": "Dataset aktif belum tersedia."}), 404
+        return render_template(
+            "ringkasan.html",
+            page_title="Ringkasan",
+            summary=None,
+            summary_error="Belum ada dataset aktif untuk diringkas.",
         )
+
+    try:
+        panel = pd.read_parquet(ACTIVE_DATASET_PATH)
+        summary = _build_sales_summary(panel)
+    except (OSError, ValueError, ImportError) as error:
+        app.logger.exception("Ringkasan dataset aktif gagal dihitung.")
+        if request.method == "POST":
+            return jsonify({"error": f"Ringkasan gagal dihitung: {error}"}), 500
+        return render_template(
+            "ringkasan.html",
+            page_title="Ringkasan",
+            summary=None,
+            summary_error=f"Ringkasan gagal dihitung: {error}",
+        )
+
+    if request.method == "POST":
+        return jsonify({"success": True, "summary": summary})
+    return render_template("ringkasan.html", page_title="Ringkasan", summary=summary)
+
+
+def _build_sales_summary(panel):
+    required = {"Tanggal", "Varian", "Ukuran", "Jumlah"}
+    missing = required.difference(panel.columns)
+    if missing:
+        raise ValueError(f"Kolom dataset tidak lengkap: {', '.join(sorted(missing))}.")
+    if panel.empty:
+        raise ValueError("Dataset aktif kosong.")
+
+    data = panel.copy()
+    data["Tanggal"] = pd.to_datetime(data["Tanggal"], errors="coerce")
+    data["Jumlah"] = pd.to_numeric(data["Jumlah"], errors="coerce")
+    if "Jumlah_Butir" in data.columns:
+        data["Jumlah_Butir"] = pd.to_numeric(data["Jumlah_Butir"], errors="coerce")
     else:
-        metrics = load_eval_metrics()
-        if not metrics:
-            flash("File evaluasi rusak. Latih ulang model untuk memperbaruinya.", "warning")
-    insight = (metrics or {}).get("model_insight_adonan", {}) or {}
-    return render_template(
-        "evaluasi.html",
-        metrics=metrics,
-        fitur_aktif=(metrics.get("fitur_aktif", {}) or {}) if metrics else {},
-        feature_labels=FEATURE_LABELS,
-        model_insight=insight.get("top", []) or [],
-    )
+        data["Jumlah_Butir"] = data["Jumlah"] * data["Ukuran"].map(PCS_PER_PORSI)
+    if (
+        data["Tanggal"].isna().any()
+        or data["Jumlah"].isna().any()
+        or data["Jumlah_Butir"].isna().any()
+        or (data["Jumlah"] < 0).any()
+        or (data["Jumlah_Butir"] < 0).any()
+    ):
+        raise ValueError("Tanggal, porsi, atau butir pada dataset tidak valid.")
+
+    totals = data.groupby("Varian")[["Jumlah", "Jumlah_Butir"]].sum()
+    total_portions = int(totals["Jumlah"].sum())
+    total_pieces = int(totals["Jumlah_Butir"].sum())
+    variant_rows = []
+    for variant in dict.fromkeys(VARIAN_TO_CODE.values()):
+        portions = int(totals.loc[variant, "Jumlah"]) if variant in totals.index else 0
+        pieces = int(totals.loc[variant, "Jumlah_Butir"]) if variant in totals.index else 0
+        variant_rows.append(
+            {
+                "varian": variant,
+                "porsi": portions,
+                "butir": pieces,
+                "kontribusi_persen": round(pieces / total_pieces * 100, 2) if total_pieces else 0,
+            }
+        )
+    ranked = sorted(variant_rows, key=lambda row: row["butir"], reverse=True)
+
+    return {
+        "total_porsi": total_portions,
+        "total_butir": total_pieces,
+        "hari_operasional": int(data["Tanggal"].dt.normalize().nunique()),
+        "rentang_tanggal": f"{data['Tanggal'].min():%Y-%m-%d} – {data['Tanggal'].max():%Y-%m-%d}",
+        "varian_terlaris": ranked[0]["varian"] if ranked and total_pieces else "—",
+        "varian_terendah": ranked[-1]["varian"] if ranked and total_pieces else "—",
+        "varian": variant_rows,
+    }
 
 
 @app.route("/reset", methods=["GET", "POST"])
 def reset():
-    targets = reset_targets()
-    if request.method == "POST":
-        removed = sum(1 for target in targets if target.exists())
-        for target in targets:
-            target.unlink(missing_ok=True)
-        flash(
-            f"Reset selesai. {removed} berkas dihapus. Dataset aktif dan seluruh model "
-            "kembali ke kondisi awal. Silakan unggah data lagi.",
-            "success",
-        )
-        return redirect(url_for("upload"))
+    """Show the reset preview; model artifacts are always protected."""
+    from core.recommender import reset_data
 
-    items = [
-        {
-            "nama": target.name,
-            "folder": target.parent.name,
-            "ada": target.exists(),
-            "ukuran": target.stat().st_size if target.exists() else 0,
-        }
-        for target in targets
-    ]
-    return render_template("reset.html", items=items)
+    if request.method == "POST":
+        result = reset_data()
+        return jsonify({"success": True, "result": result})
+    return render_template(
+        "reset.html",
+        page_title="Reset Data",
+        reset_preview=reset_data(),
+    )
+
+
+@app.route("/evaluasi", methods=["GET", "POST"])
+def evaluasi():
+    """Return the most recent validated training evaluation."""
+    if request.method == "POST":
+        eval_path = os.path.join(MODELS_DIR, "eval_metrics.json")
+        if not os.path.exists(eval_path):
+            return jsonify({"error": "Belum ada hasil evaluasi. Latih model terlebih dahulu."}), 404
+        try:
+            with open(eval_path, "r", encoding="utf-8") as file:
+                metrics = json.load(file)
+        except (OSError, json.JSONDecodeError) as error:
+            app.logger.exception("Artefak evaluasi gagal dibaca.")
+            return jsonify({"error": f"Hasil evaluasi tidak dapat dibaca: {error}"}), 500
+        return jsonify({"success": True, "metrics": metrics})
+    return render_template("evaluasi.html", page_title="Evaluasi Model")
 
 
 if __name__ == "__main__":
-    app.run(debug=True, host="0.0.0.0")
+    if APP_ENV == "production":
+        raise RuntimeError("Jalankan mode produksi melalui server WSGI di belakang HTTPS.")
+    debug_enabled = (
+        os.environ.get("FLASK_DEBUG", "").strip().lower() in {"1", "true", "yes", "on"}
+    )
+    app.run(debug=debug_enabled, host="127.0.0.1", port=5000)
